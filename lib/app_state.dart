@@ -23,7 +23,7 @@ class AppState extends ChangeNotifier {
   /// Staff members loaded from database (via /api/staff).
   final List<Assignee> _assignees = [];
 
-  /// Teams with hierarchy loaded from database (via /api/teams).
+  /// Teams loaded from `team` for the task filters.
   List<Team> _teams = [];
 
   /// [staff.app_id] → [staff.team_id] for team filter (assignees may belong to a team when `task.team_id` is null).
@@ -37,6 +37,10 @@ class AppState extends ChangeNotifier {
 
   /// Current user's `staff.app_id` (from the database lookup or backend).
   String? _userStaffAppId;
+
+  /// Signed-in `staff.director_or_above`. This stays with the account that
+  /// signed in, even while a super admin is viewing as someone else.
+  bool _directorOrAbove = false;
 
   /// Current user's `staff.id` (uuid), when revamp email lookup returned it.
   String? _userStaffId;
@@ -234,9 +238,27 @@ class AppState extends ChangeNotifier {
 
   void setRevampStaffLookup(StaffTeamLookupResult? v) {
     _revampStaffLookup = v;
+    _directorOrAbove = v?.directorOrAbove == true;
     if (!canUseAdminViewMode) {
       _adminViewMode = false;
     }
+    notifyListeners();
+  }
+
+  /// True when the signed-in person is director grade or above.
+  ///
+  /// They can set the creator on a new item, replace the creator of an
+  /// existing item when that creator is inactive, and they appear in every
+  /// assignee list.
+  bool get directorOrAbove => _directorOrAbove;
+
+  /// Re-reads the signed-in person's flag. People can change it after login.
+  Future<void> refreshDirectorOrAbove() async {
+    final key = _userStaffAppId?.trim();
+    if (key == null || key.isEmpty) return;
+    final value = await DatabaseService.staffIsDirectorOrAbove(key);
+    if (_directorOrAbove == value) return;
+    _directorOrAbove = value;
     notifyListeners();
   }
 

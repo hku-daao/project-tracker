@@ -32,6 +32,7 @@ class AsanaNameWithFreshness extends StatelessWidget {
     this.updatedAt,
     this.maxLines = 1,
     this.softWrap,
+    this.centerWithRow = false,
   });
 
   final String name;
@@ -40,6 +41,10 @@ class AsanaNameWithFreshness extends StatelessWidget {
   final DateTime? updatedAt;
   final int maxLines;
   final bool? softWrap;
+
+  /// Keep the name on the row’s vertical center, level with the type letter.
+  /// Task rows leave this false so the name stays on the due-date baseline.
+  final bool centerWithRow;
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +67,9 @@ class AsanaNameWithFreshness extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         Align(
-          alignment: Alignment.bottomLeft,
+          alignment: centerWithRow
+              ? Alignment.centerLeft
+              : Alignment.bottomLeft,
           child: Padding(
             padding: EdgeInsets.only(right: created ? 36 : 56),
             child: text,

@@ -142,6 +142,8 @@ class _AsanaProjectDetailPanelState extends State<AsanaProjectDetailPanel> {
 
   final Set<String> _assigneeIds = {};
   final Set<String> _picAssigneeIds = {};
+  Set<String>? _onBehalfCreatorIds;
+  bool _creatorInactive = false;
   final Map<String, String> _assigneeDisplayNames = {};
 
   AsanaTaskAiController? _projectAi;
@@ -158,6 +160,7 @@ class _AsanaProjectDetailPanelState extends State<AsanaProjectDetailPanel> {
   );
 
   final LayerLink _assigneeAnchorLink = LayerLink();
+  final LayerLink _creatorAnchorLink = LayerLink();
   final LayerLink _picAnchorLink = LayerLink();
   final LayerLink _statusAnchorLink = LayerLink();
   final LayerLink _attachmentAddAnchorLink = LayerLink();
@@ -201,6 +204,8 @@ class _AsanaProjectDetailPanelState extends State<AsanaProjectDetailPanel> {
 
   Future<void> _bootstrap() async {
     setState(() => _loading = true);
+    await context.read<AppState>().refreshDirectorOrAbove();
+    if (!mounted) return;
     final lk = context.read<AppState>().userStaffAppId?.trim();
     if (lk != null && lk.isNotEmpty) {
       _myStaffUuid = await DatabaseService.staffRowIdForAssigneeKey(lk);
@@ -238,6 +243,7 @@ class _AsanaProjectDetailPanelState extends State<AsanaProjectDetailPanel> {
         _loading = false;
       });
     }
+    await _loadInactiveCreator();
   }
 
   Future<void> _reloadMilestoneDrafts() async {
@@ -512,6 +518,113 @@ class _AsanaProjectDetailPanelState extends State<AsanaProjectDetailPanel> {
     if (a == null) return 1;
     if (b == null) return -1;
     return DateUtils.dateOnly(a).compareTo(DateUtils.dateOnly(b));
+  }
+
+  Set<String> _creatorIds(AppState state) {
+    if (_onBehalfCreatorIds != null) return _onBehalfCreatorIds!;
+    final self = state.userStaffAppId?.trim();
+    if (self == null || self.isEmpty) return {};
+    return {self};
+  }
+
+  List<({String id, String name})> _creatorRows(AppState state) {
+    return _rowsForIds(_creatorIds(state), state);
+  }
+
+  Future<void> _loadInactiveCreator() async {
+    final state = context.read<AppState>();
+    final project = _project;
+    if (state.adminViewMode || !state.directorOrAbove || project == null) {
+      if (mounted) setState(() => _creatorInactive = false);
+      return;
+    }
+    final key = project.createByStaffUuid;
+    final inactive = await DatabaseService.staffRecordIsInactive(key);
+    if (!mounted) return;
+    setState(() {
+      _creatorInactive = inactive;
+      if (inactive) {
+        final trimmed = key?.trim() ?? '';
+        if (trimmed.isNotEmpty) _onBehalfCreatorIds = {trimmed};
+      }
+    });
+  }
+
+  Future<void> _commitInactiveCreator(AppState state) async {
+    if (!_creatorInactive || state.adminViewMode) return;
+    final id = widget.projectId.trim();
+    if (id.isEmpty) return;
+    final chosen = _creatorRows(state);
+    if (chosen.isEmpty) return;
+    final by = state.userStaffAppId?.trim() ?? '';
+    if (by.isEmpty) return;
+    final err = await DatabaseService.reassignInactiveCreator(
+      table: 'project',
+      rowId: id,
+      creatorStaffLookupKey: chosen.single.id,
+      reassignedByStaffLookupKey: by,
+    );
+    if (!mounted) return;
+    if (err != null) {
+      await showAsanaInfoDialog(
+        context: context,
+        title: 'Could not change creator',
+        content: err,
+        palette: widget.palette,
+      );
+      await _loadInactiveCreator();
+      return;
+    }
+    final fresh = await DatabaseService.fetchProjectById(id);
+    if (!mounted) return;
+    if (fresh != null) setState(() => _project = fresh);
+    widget.onChanged?.call();
+    await _loadInactiveCreator();
+  }
+
+  Future<void> _pickCreator(BuildContext anchorContext) async {
+    if (!_canOpenAnchoredPicker || _saving) return;
+    if (_assigneePickerLoading || !_assigneeSnapshot.value.hasData) {
+      await _loadAssigneePicker();
+    }
+    if (!mounted || !_assigneeSnapshot.value.hasData) {
+      final err = _assigneePickerError?.trim();
+      await showAsanaInfoDialog(
+        context: context,
+        title: 'Could not load teammates',
+        content: err != null && err.isNotEmpty
+            ? err
+            : 'Please try again in a moment.',
+        palette: widget.palette,
+      );
+      return;
+    }
+    final state = context.read<AppState>();
+    final creatorId = asanaOneCreatorId(
+      picked: _creatorIds(state),
+      current: const {},
+      fallback: state.userStaffAppId,
+    );
+    await showAsanaAssigneePicker(
+      anchorLink: _creatorAnchorLink,
+      anchorContext: anchorContext,
+      snapshot: _assigneeSnapshot,
+      selectedIds: {if (creatorId != null) creatorId},
+      singleSelect: true,
+      whenClosed: _blockAnchoredPickerReopen,
+      onSelectionChanged: (s) {
+        if (!mounted) return;
+        final next = asanaOneCreatorId(
+          picked: s,
+          current: _creatorIds(state),
+          fallback: state.userStaffAppId,
+        );
+        if (next == null) return;
+        setState(() => _onBehalfCreatorIds = {next});
+      },
+    );
+    if (!mounted || !_creatorInactive) return;
+    await _commitInactiveCreator(state);
   }
 
   String _labelForAssigneeId(String id, AppState state) {
@@ -2857,7 +2970,16 @@ class _AsanaProjectDetailPanelState extends State<AsanaProjectDetailPanel> {
           if (canEdit) _aiSuggestions(AsanaTaskAiFieldKey.description),
           AsanaDetailTwoColumnRow(
             label: 'Creator',
-            child: AsanaDetailPlainValue(text: creatorLabel),
+            child: !adminReadOnly && state.directorOrAbove && _creatorInactive
+                ? AsanaAssigneeFieldValue(
+                    anchorLink: _creatorAnchorLink,
+                    assignees: _creatorRows(state),
+                    canEdit: !_saving,
+                    emptyPlaceholder: 'Select creator',
+                    showAddButtonWhenNotEmpty: false,
+                    onOpenPicker: _pickCreator,
+                  )
+                : AsanaDetailPlainValue(text: creatorLabel),
           ),
           AsanaDetailTwoColumnRow(
             label: 'Assignees',

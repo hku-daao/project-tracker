@@ -118,7 +118,7 @@ async function loadScope(pool, actor) {
   );
   const staff = await pool.query(
     `SELECT s.id, s.name, s.email, s.app_id, s.team_id, s.active,
-            t.office_id
+            s.director_or_above, t.office_id
      FROM staff s
      LEFT JOIN LATERAL (
        SELECT office_id
@@ -193,6 +193,7 @@ async function loadScope(pool, actor) {
       appId: s.app_id,
       teamId: s.team_id,
       active: s.active !== false,
+      directorOrAbove: s.director_or_above === true,
       officeId: s.office_id,
       removable: staffCanBeRemoved(
         { id: s.id, appId: s.app_id },
@@ -461,13 +462,14 @@ async function createStaff(pool, actor, body, sendJson, req, res) {
     return;
   }
   const active = body.active !== false;
+  const directorOrAbove = body.directorOrAbove === true;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query(
-      `INSERT INTO staff (name, email, app_id, team_id, active)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [name, parsed.email, parsed.local, team.teamId, active],
+      `INSERT INTO staff (name, email, app_id, team_id, active, director_or_above)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [name, parsed.email, parsed.local, team.teamId, active, directorOrAbove],
     );
     await linkNewStaffToAdmins(client, parsed.local, team.officeId);
     await client.query('COMMIT');
@@ -538,11 +540,12 @@ async function updateStaff(pool, actor, staffId, body, sendJson, req, res) {
     return;
   }
   const active = body.active !== false;
+  const directorOrAbove = body.directorOrAbove === true;
   await pool.query(
     `UPDATE staff
-     SET name = $2, email = $3, team_id = $4, active = $5
+     SET name = $2, email = $3, team_id = $4, active = $5, director_or_above = $6
      WHERE id = $1`,
-    [staffId, name, parsed.email, team.teamId, active],
+    [staffId, name, parsed.email, team.teamId, active, directorOrAbove],
   );
   sendJson(req, res, 200, { ok: true });
 }

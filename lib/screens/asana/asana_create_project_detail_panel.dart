@@ -108,12 +108,16 @@ class _AsanaCreateProjectDetailPanelState
   List<StaffForAssignment> _pickerStaff = [];
   final Set<String> _assigneeIds = {};
   final Set<String> _picAssigneeIds = {};
+
+  /// Null until the creator popup changes the signed-in person.
+  Set<String>? _onBehalfCreatorIds;
   final ValueNotifier<AsanaAssigneePickerSnapshot> _assigneeSnapshot =
       ValueNotifier(const AsanaAssigneePickerSnapshot(loading: true));
   final ValueNotifier<AsanaAssigneePickerSnapshot> _picSnapshot = ValueNotifier(
     const AsanaAssigneePickerSnapshot(loading: true),
   );
   final LayerLink _assigneeAnchorLink = LayerLink();
+  final LayerLink _creatorAnchorLink = LayerLink();
   final LayerLink _picAnchorLink = LayerLink();
   final LayerLink _statusAnchorLink = LayerLink();
   final LayerLink _attachmentAddAnchorLink = LayerLink();
@@ -124,6 +128,7 @@ class _AsanaCreateProjectDetailPanelState
   @override
   void initState() {
     super.initState();
+    context.read<AppState>().refreshDirectorOrAbove();
     _loadAssigneePicker();
   }
 
@@ -272,6 +277,70 @@ class _AsanaCreateProjectDetailPanelState
       _assigneeIds.remove(assigneeId);
       _syncPicAfterAssigneesChange();
     });
+  }
+
+  Set<String> _creatorIds(AppState state) {
+    if (!state.directorOrAbove || _onBehalfCreatorIds == null) {
+      final self = state.userStaffAppId?.trim();
+      if (self == null || self.isEmpty) return {};
+      return {self};
+    }
+    return _onBehalfCreatorIds!;
+  }
+
+  List<({String id, String name})> _creatorRows(AppState state) {
+    final ids = _creatorIds(state);
+    if (ids.isEmpty) return const [];
+    final id = asanaOneCreatorId(
+          picked: ids,
+          current: const {},
+          fallback: state.userStaffAppId,
+        ) ??
+        ids.first;
+    return [(id: id, name: _labelForAssigneeId(id, state))];
+  }
+
+  Future<void> _pickCreator(BuildContext anchorContext) async {
+    if (!_canOpenAnchoredPicker || _saving) return;
+    if (_assigneePickerLoading || !_assigneeSnapshot.value.hasData) {
+      await _loadAssigneePicker();
+    }
+    if (!mounted || !_assigneeSnapshot.value.hasData) {
+      final err = _assigneePickerError?.trim();
+      await showAsanaInfoDialog(
+        context: context,
+        title: 'Could not load teammates',
+        content: err != null && err.isNotEmpty
+            ? err
+            : 'Please try again in a moment.',
+        palette: widget.palette,
+      );
+      return;
+    }
+    final state = context.read<AppState>();
+    final creatorId = asanaOneCreatorId(
+      picked: _creatorIds(state),
+      current: const {},
+      fallback: state.userStaffAppId,
+    );
+    await showAsanaAssigneePicker(
+      anchorLink: _creatorAnchorLink,
+      anchorContext: anchorContext,
+      snapshot: _assigneeSnapshot,
+      selectedIds: {if (creatorId != null) creatorId},
+      singleSelect: true,
+      whenClosed: _blockAnchoredPickerReopen,
+      onSelectionChanged: (s) {
+        if (!mounted) return;
+        final next = asanaOneCreatorId(
+          picked: s,
+          current: _creatorIds(state),
+          fallback: state.userStaffAppId,
+        );
+        if (next == null) return;
+        setState(() => _onBehalfCreatorIds = {next});
+      },
+    );
   }
 
   void _removePic(String assigneeId) {
@@ -1177,6 +1246,16 @@ class _AsanaCreateProjectDetailPanelState
       );
       return;
     }
+    final creatorRow = _creatorRows(state);
+    if (state.directorOrAbove && creatorRow.isEmpty) {
+      await showAsanaInfoDialog(
+        context: context,
+        title: 'Creator required',
+        content: 'Choose one creator.',
+        palette: widget.palette,
+      );
+      return;
+    }
     setState(() => _saving = true);
     await AsanaBlockingLoadingOverlay.showAfterFrame(context);
     try {
@@ -1196,7 +1275,10 @@ class _AsanaCreateProjectDetailPanelState
         startDate: _startDate,
         endDate: _endDate,
         status: _draftStatus,
-        creatorStaffLookupKey: state.userStaffAppId,
+        creatorStaffLookupKey: state.directorOrAbove
+            ? creatorRow.single.id
+            : state.userStaffAppId,
+        enteredByStaffLookupKey: state.userStaffAppId,
         hasMilestone: _hasMilestone,
       );
       if (ins.error != null && mounted) {
@@ -1411,7 +1493,16 @@ class _AsanaCreateProjectDetailPanelState
           _aiSuggestions(AsanaTaskAiFieldKey.description),
           AsanaDetailTwoColumnRow(
             label: 'Creator',
-            child: AsanaDetailPlainValue(text: creatorName),
+            child: canEdit && state.directorOrAbove
+                ? AsanaAssigneeFieldValue(
+                    anchorLink: _creatorAnchorLink,
+                    assignees: _creatorRows(state),
+                    canEdit: !_saving,
+                    emptyPlaceholder: 'Select creator',
+                    showAddButtonWhenNotEmpty: false,
+                    onOpenPicker: _pickCreator,
+                  )
+                : AsanaDetailPlainValue(text: creatorName),
           ),
           AsanaDetailTwoColumnRow(
             label: 'Assignees',

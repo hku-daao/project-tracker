@@ -150,7 +150,7 @@ class _AsanaPocPanelState extends State<AsanaPocPanel> {
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
         children: [
           Text(
-            'POC',
+            'Profile',
             style: theme.textTheme.titleMedium?.copyWith(
               fontSize: compactTitle ? 14 : 18,
               fontWeight: FontWeight.w600,

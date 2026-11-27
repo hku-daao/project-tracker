@@ -227,6 +227,10 @@ class _AsanaSubtaskDetailPanelState extends State<AsanaSubtaskDetailPanel> {
   final List<InlineAttachmentRow> _pendingInlineImageDeletes = [];
 
   final Set<String> _assigneeIds = {};
+
+  /// Null until the creator popup changes the signed-in person.
+  Set<String>? _onBehalfCreatorIds;
+  bool _creatorInactive = false;
   String? _picAssigneeId;
   int _localPriority = priorityStandard;
   String? _localComplexity;
@@ -249,6 +253,7 @@ class _AsanaSubtaskDetailPanelState extends State<AsanaSubtaskDetailPanel> {
   );
 
   final LayerLink _assigneeAnchorLink = LayerLink();
+  final LayerLink _creatorAnchorLink = LayerLink();
   final LayerLink _picAnchorLink = LayerLink();
   final LayerLink _priorityAnchorLink = LayerLink();
   final LayerLink _commencementAnchorLink = LayerLink();
@@ -266,7 +271,9 @@ class _AsanaSubtaskDetailPanelState extends State<AsanaSubtaskDetailPanel> {
   void initState() {
     super.initState();
     if (_effectiveCreateMode) {
-      _loadHolidaysOnly().then((_) {
+      _loadHolidaysOnly().then((_) async {
+        if (!mounted) return;
+        await context.read<AppState>().refreshDirectorOrAbove();
         if (mounted) {
           setState(() {
             _resetCreateDraft();
@@ -384,6 +391,8 @@ class _AsanaSubtaskDetailPanelState extends State<AsanaSubtaskDetailPanel> {
   Future<void> _load({bool quiet = false}) async {
     if (!quiet) setState(() => _loading = true);
     try {
+      await context.read<AppState>().refreshDirectorOrAbove();
+      if (!mounted) return;
       if (PostgrestConfig.isConfigured) {
         try {
           final rows = await DatabaseService.fetchCalendarHolidaysBetween(
@@ -423,6 +432,7 @@ class _AsanaSubtaskDetailPanelState extends State<AsanaSubtaskDetailPanel> {
           _loadAttachments(row);
           _loadComments(row);
           _loadSubtaskDescriptionInlineImages(row);
+          await _loadInactiveCreator();
         }
       }
     } finally {
@@ -672,6 +682,7 @@ class _AsanaSubtaskDetailPanelState extends State<AsanaSubtaskDetailPanel> {
     debugPrint('$label: $error');
     AsanaBlockingLoadingOverlay.hide();
     if (!mounted) return;
+    if (error.toLowerCase().contains('can send assignment emails')) return;
     showAsanaInfoDialog(
       context: context,
       title: label,
@@ -1382,6 +1393,130 @@ class _AsanaSubtaskDetailPanelState extends State<AsanaSubtaskDetailPanel> {
       }
       _syncPicAfterAssigneesChange();
     });
+  }
+
+  Set<String> _creatorIds(AppState state) {
+    if (!state.directorOrAbove || _onBehalfCreatorIds == null) {
+      final self = state.userStaffAppId?.trim();
+      if (self == null || self.isEmpty) return {};
+      return {self};
+    }
+    return _onBehalfCreatorIds!;
+  }
+
+  List<({String id, String name})> _creatorRows(AppState state) {
+    final ids = _creatorIds(state);
+    if (ids.isEmpty) return const [];
+    final id = asanaOneCreatorId(
+          picked: ids,
+          current: const {},
+          fallback: state.userStaffAppId,
+        ) ??
+        ids.first;
+    return [(id: id, name: _labelForAssigneeId(id, state))];
+  }
+
+  Future<void> _pickCreator(BuildContext anchorContext) async {
+    if (!_canOpenAnchoredPicker) return;
+    if (_assigneePickerLoading || !_assigneeSnapshot.value.hasData) {
+      await _loadAssigneeStaff();
+    }
+    if (!mounted || !_assigneeSnapshot.value.hasData) {
+      final err = _assigneePickerError?.trim();
+      await showAsanaInfoDialog(
+        context: context,
+        title: 'Could not load teammates',
+        content: err != null && err.isNotEmpty
+            ? err
+            : 'Please try again in a moment.',
+        palette: widget.palette,
+      );
+      return;
+    }
+    final state = context.read<AppState>();
+    final creatorId = asanaOneCreatorId(
+      picked: _creatorIds(state),
+      current: const {},
+      fallback: state.userStaffAppId,
+    );
+    await showAsanaAssigneePicker(
+      anchorLink: _creatorAnchorLink,
+      anchorContext: anchorContext,
+      snapshot: _assigneeSnapshot,
+      selectedIds: {if (creatorId != null) creatorId},
+      singleSelect: true,
+      whenClosed: _blockAnchoredPickerReopen,
+      onSelectionChanged: (s) {
+        if (!mounted) return;
+        final next = asanaOneCreatorId(
+          picked: s,
+          current: _creatorIds(state),
+          fallback: state.userStaffAppId,
+        );
+        if (next == null) return;
+        setState(() => _onBehalfCreatorIds = {next});
+      },
+    );
+    if (!mounted || _effectiveCreateMode || !_creatorInactive) return;
+    await _commitInactiveCreator(state);
+  }
+
+  Future<void> _loadInactiveCreator() async {
+    final state = context.read<AppState>();
+    if (_effectiveCreateMode || state.adminViewMode || !state.directorOrAbove) {
+      if (mounted) setState(() => _creatorInactive = false);
+      return;
+    }
+    final row = _subtask;
+    if (row == null) {
+      if (mounted) setState(() => _creatorInactive = false);
+      return;
+    }
+    final key = row.createByStaffId;
+    final inactive = await DatabaseService.staffRecordIsInactive(key);
+    if (!mounted) return;
+    setState(() {
+      _creatorInactive = inactive;
+      if (inactive) {
+        final trimmed = key?.trim() ?? '';
+        if (trimmed.isNotEmpty) _onBehalfCreatorIds = {trimmed};
+      }
+    });
+  }
+
+  Future<void> _commitInactiveCreator(AppState state) async {
+    if (_effectiveCreateMode || !_creatorInactive || state.adminViewMode) {
+      return;
+    }
+    final row = _subtask;
+    final id = row?.id.trim() ?? '';
+    if (row == null || id.isEmpty) return;
+    final chosen = _creatorRows(state);
+    if (chosen.isEmpty) return;
+    final by = state.userStaffAppId?.trim() ?? '';
+    if (by.isEmpty) return;
+    final err = await DatabaseService.reassignInactiveCreator(
+      table: 'subtask',
+      rowId: id,
+      creatorStaffLookupKey: chosen.single.id,
+      reassignedByStaffLookupKey: by,
+    );
+    if (!mounted) return;
+    if (err != null) {
+      await showAsanaInfoDialog(
+        context: context,
+        title: 'Could not change creator',
+        content: err,
+        palette: widget.palette,
+      );
+      await _loadInactiveCreator();
+      return;
+    }
+    final fresh = await DatabaseService.fetchSubtaskById(id);
+    if (!mounted) return;
+    if (fresh != null) setState(() => _subtask = fresh);
+    widget.onChanged?.call();
+    await _loadInactiveCreator();
   }
 
   Future<void> _pickAssignees(BuildContext anchorContext) async {
@@ -2286,6 +2421,18 @@ Due: ${_date(p.endDate)}
         return;
       }
     }
+    final creatorRow = _creatorRows(state);
+    if (_effectiveCreateMode &&
+        state.directorOrAbove &&
+        creatorRow.isEmpty) {
+      await showAsanaInfoDialog(
+        context: context,
+        title: 'Creator required',
+        content: 'Choose one creator.',
+        palette: widget.palette,
+      );
+      return;
+    }
     setState(() => _saving = true);
     await AsanaBlockingLoadingOverlay.showAfterFrame(context);
     try {
@@ -2309,7 +2456,10 @@ Due: ${_date(p.endDate)}
             dueDate: plan.due,
             assigneeStaffUuids: effectiveAssigneeIds,
             picStaffUuid: _picAssigneeId ?? '',
-            creatorStaffLookupKey: state.userStaffAppId,
+            creatorStaffLookupKey: state.directorOrAbove
+                ? creatorRow.single.id
+                : state.userStaffAppId,
+            enteredByStaffLookupKey: state.userStaffAppId,
             initialComment: null,
             changeDueReason: _needsChangeDueReason()
                 ? _reasonController.text.trim()
@@ -4352,11 +4502,27 @@ Due: ${_date(p.endDate)}
             ),
           AsanaDetailTwoColumnRow(
             label: 'Creator',
-            child: AsanaDetailPlainValue(
-              text: _effectiveCreateMode
-                  ? (parent?.createByStaffName?.trim() ?? '')
-                  : (s?.createByStaffName?.trim() ?? ''),
-            ),
+            child: !state.adminViewMode &&
+                    state.directorOrAbove &&
+                    (_effectiveCreateMode
+                        ? canEditDetails
+                        : _creatorInactive)
+                ? AsanaAssigneeFieldValue(
+                    anchorLink: _creatorAnchorLink,
+                    assignees: _creatorRows(state),
+                    canEdit: !_saving,
+                    emptyPlaceholder: 'Select creator',
+                    showAddButtonWhenNotEmpty: false,
+                    onOpenPicker: _pickCreator,
+                  )
+                : AsanaDetailPlainValue(
+                    text: _effectiveCreateMode
+                        ? _creatorRows(state)
+                              .map((row) => row.name)
+                              .where((name) => name.trim().isNotEmpty)
+                              .join(', ')
+                        : (s?.createByStaffName?.trim() ?? ''),
+                  ),
           ),
           AsanaDetailTwoColumnRow(
             label: 'Assignees',
@@ -4492,24 +4658,14 @@ Due: ${_date(p.endDate)}
           AsanaDetailTwoColumnRow(
             label: 'Complexity',
             labelTrailing: AsanaComplexityInfoButton(palette: widget.palette),
-            child: (_effectiveCreateMode || canEditDetails)
-                ? Builder(
-                    builder: (anchorContext) => CompositedTransformTarget(
-                      link: _complexityAnchorLink,
-                      child: AsanaHoverTapValue(
-                        value: _localComplexity ?? '',
-                        canEdit: true,
-                        emptyPlaceholder: 'Select complexity',
-                        onTap: _saving
-                            ? null
-                            : (_) => _pickComplexity(anchorContext),
-                      ),
-                    ),
-                  )
-                : AsanaDetailPlainValue(
-                    text: _complexityText(s?.complexity),
-                    maxLines: 1,
-                  ),
+            child: AsanaComplexityFieldValue(
+              value: (_effectiveCreateMode || canEditDetails)
+                  ? _localComplexity
+                  : s?.complexity,
+              canEdit: (_effectiveCreateMode || canEditDetails) && !_saving,
+              anchorLink: _complexityAnchorLink,
+              onTap: _pickComplexity,
+            ),
           ),
           if (_effectiveCreateMode || canEditDetails)
             _aiSuggestions(AsanaTaskAiFieldKey.complexity),

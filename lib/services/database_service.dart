@@ -13,6 +13,7 @@ import '../models/staff_for_assignment.dart';
 import '../models/calendar_holiday.dart';
 import '../models/project_milestone.dart';
 import '../models/project_record.dart';
+import '../models/proposal.dart';
 import '../models/subproject_record.dart';
 import '../models/task.dart';
 import '../models/team.dart';
@@ -620,27 +621,6 @@ class DatabaseService {
       );
     } catch (_) {
       return null;
-    }
-  }
-
-  /// `staff.director` — used for delete permissions. False if column missing or error.
-  static Future<bool> fetchStaffDirectorByStaffUuid(String staffUuid) async {
-    if (!_enabled) return false;
-    final id = staffUuid.trim();
-    if (id.isEmpty) return false;
-    try {
-      final r = await PostgrestClient.instance
-          .from('staff')
-          .select('director')
-          .eq('id', id)
-          .maybeSingle();
-      if (r == null) return false;
-      final v = r['director'];
-      if (v is bool) return v;
-      if (v == null) return false;
-      return v == true || v == 1 || v == 'true';
-    } catch (_) {
-      return false;
     }
   }
 
@@ -2292,6 +2272,7 @@ class DatabaseService {
     DateTime? endDate,
     String status = 'Not started',
     String? creatorStaffLookupKey,
+    String? enteredByStaffLookupKey,
     bool hasMilestone = false,
   }) async {
     if (!_enabled) return (error: 'Database not configured', projectId: null);
@@ -2317,14 +2298,11 @@ class DatabaseService {
         'create_date': now,
         'update_date': now,
       };
-      final lookup = creatorStaffLookupKey?.trim();
-      if (lookup != null && lookup.isNotEmpty) {
-        final staffId = await _staffRowIdForAssigneeKey(lookup);
-        if (staffId != null && staffId.isNotEmpty) {
-          map['create_by'] = staffId;
-          map['update_by'] = staffId;
-        }
-      }
+      await _writeCreateActors(
+        map,
+        creatorStaffLookupKey: creatorStaffLookupKey,
+        enteredByStaffLookupKey: enteredByStaffLookupKey,
+      );
       if (startDate != null) {
         map['start_date'] = HkTime.dateOnlyHkMidnightForDb(startDate);
       }
@@ -2831,6 +2809,7 @@ class DatabaseService {
     List<String?> assignees = const [],
     List<String> picStaffUuids = const [],
     String? creatorStaffLookupKey,
+    String? enteredByStaffLookupKey,
   }) async {
     if (!_enabled) return (error: 'Database not configured', subprojectId: null);
     final pid = projectId.trim();
@@ -2879,14 +2858,11 @@ class DatabaseService {
           map['pic_${(i + 1).toString().padLeft(2, '0')}'] = raw;
         }
       }
-      final lookup = creatorStaffLookupKey?.trim();
-      if (lookup != null && lookup.isNotEmpty) {
-        final staffId = await _staffRowIdForAssigneeKey(lookup);
-        if (staffId != null && staffId.isNotEmpty) {
-          map['create_by'] = staffId;
-          map['update_by'] = staffId;
-        }
-      }
+      await _writeCreateActors(
+        map,
+        creatorStaffLookupKey: creatorStaffLookupKey,
+        enteredByStaffLookupKey: enteredByStaffLookupKey,
+      );
       final ins = await PostgrestClient.instance
           .from('subproject')
           .insert(map)
@@ -4242,7 +4218,7 @@ class DatabaseService {
     try {
       final res = await db
           .from('staff')
-          .select('id, app_id, name, team_id')
+          .select('id, app_id, name, team_id, director_or_above')
           .order('name');
       staffRaw = [
         for (final raw in (res as List)) Map<String, dynamic>.from(raw as Map),
@@ -4254,7 +4230,7 @@ class DatabaseService {
       );
       final res = await db
           .from('staff')
-          .select('id, app_id, name')
+          .select('id, app_id, name, director_or_above')
           .order('name');
       staffRaw = [
         for (final raw in (res as List)) Map<String, dynamic>.from(raw as Map),
@@ -4458,6 +4434,7 @@ class DatabaseService {
           teamId: teamId,
           officeId: officeId,
           bossOfficeId: bossOfficeId,
+          directorOrAbove: m['director_or_above'] == true,
         ),
       );
     }
@@ -4502,8 +4479,10 @@ class DatabaseService {
   /// Keeps assignee choices inside the signed-in person's vice-president group.
   ///
   /// The group is [StaffForAssignment.bossOfficeId], copied from that person's
-  /// office. A blank value only matches other blank values. Offices and teams
-  /// that have no remaining staff are dropped with them.
+  /// office. A blank value only matches other blank values. Staff with
+  /// `director_or_above` stay in the list for every viewer, and their office
+  /// and team stay with them. Offices and teams that have no remaining staff
+  /// are dropped with them.
   static StaffAssigneePickerData scopeAssigneePickerToSameBossOffice(
     StaffAssigneePickerData data, {
     required String? viewerAppId,
@@ -4535,7 +4514,9 @@ class DatabaseService {
     final boss = viewer.bossOfficeId?.trim().toLowerCase() ?? '';
     final staff = [
       for (final person in data.staff)
-        if ((person.bossOfficeId?.trim().toLowerCase() ?? '') == boss) person,
+        if (person.directorOrAbove ||
+            (person.bossOfficeId?.trim().toLowerCase() ?? '') == boss)
+          person,
     ];
     final teamIds = <String>{
       for (final person in staff)
@@ -4567,22 +4548,11 @@ class DatabaseService {
     if (!_enabled) return [];
     try {
       final picker = await fetchStaffAssigneePickerData();
-      final byTeam = <String, List<String>>{};
-      for (final s in picker.staff) {
-        final tid = s.teamId?.trim();
-        if (tid == null || tid.isEmpty) continue;
-        byTeam.putIfAbsent(tid, () => []).add(s.assigneeId);
-      }
-      for (final members in byTeam.values) {
-        members.sort();
-      }
       return [
         for (final row in picker.teams)
           Team(
             id: row.teamId,
             name: row.teamName,
-            directorIds: const [],
-            officerIds: List<String>.from(byTeam[row.teamId] ?? const []),
           ),
       ];
     } catch (e, st) {
@@ -5079,6 +5049,91 @@ class DatabaseService {
   static Future<String?> resolveStaffRowIdForAssigneeKey(String key) =>
       _staffRowIdForAssigneeKey(key);
 
+  /// True when the staff row is missing or `staff.active` is not true.
+  ///
+  /// A lookup failure returns false so the creator field stays locked.
+  static Future<bool> staffRecordIsInactive(String? lookupKey) async {
+    if (!_enabled) return false;
+    final key = lookupKey?.trim() ?? '';
+    if (key.isEmpty) return true;
+    try {
+      final staffId = await _staffRowIdForAssigneeKey(key);
+      if (staffId == null || staffId.isEmpty) return true;
+      final row = await PostgrestClient.instance
+          .from('staff')
+          .select('active')
+          .eq('id', staffId)
+          .maybeSingle();
+      if (row == null) return true;
+      return row['active'] != true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Replaces `create_by` when the current creator is inactive, and stores the
+  /// person who made that change in `creator_reassigned_by`.
+  ///
+  /// The same person is a no-op. An active creator is left unchanged.
+  static Future<String?> reassignInactiveCreator({
+    required String table,
+    required String rowId,
+    required String creatorStaffLookupKey,
+    required String reassignedByStaffLookupKey,
+  }) async {
+    if (!_enabled) return 'Database not configured';
+    final id = rowId.trim();
+    if (id.isEmpty) return 'Invalid item';
+    try {
+      final newId = await _staffRowIdForAssigneeKey(creatorStaffLookupKey);
+      if (newId == null || newId.isEmpty) {
+        return 'Could not resolve staff id for creator';
+      }
+      final byId = await _staffRowIdForAssigneeKey(reassignedByStaffLookupKey);
+      if (byId == null || byId.isEmpty) {
+        return 'Could not record who changed the creator';
+      }
+      final current = await PostgrestClient.instance
+          .from(table)
+          .select('create_by')
+          .eq('id', id)
+          .maybeSingle();
+      if (current == null) return 'Could not find this item';
+      final existing = current['create_by']?.toString().trim() ?? '';
+      if (existing.toLowerCase() == newId.toLowerCase()) return null;
+      if (!await staffRecordIsInactive(existing)) {
+        return 'The creator is active';
+      }
+      final now = HkTime.timestampForDb();
+      await PostgrestClient.instance.from(table).update({
+        'create_by': newId,
+        'creator_reassigned_by': byId,
+        'update_by': byId,
+        'update_date': now,
+      }).eq('id', id);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  /// `staff.director_or_above` for the signed-in account.
+  static Future<bool> staffIsDirectorOrAbove(String lookupKey) async {
+    if (!_enabled) return false;
+    try {
+      final staffId = await _staffRowIdForAssigneeKey(lookupKey);
+      if (staffId == null || staffId.isEmpty) return false;
+      final row = await PostgrestClient.instance
+          .from('staff')
+          .select('director_or_above')
+          .eq('id', staffId)
+          .maybeSingle();
+      return row?['director_or_above'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<String?> _staffRowIdForAssigneeKey(String key) async {
     final k = key.trim();
     if (k.isEmpty) return null;
@@ -5103,6 +5158,40 @@ class DatabaseService {
   /// Resolves `staff.app_id` or `staff.id` (uuid) to `staff.id` (uuid).
   static Future<String?> staffRowIdForAssigneeKey(String key) =>
       _staffRowIdForAssigneeKey(key);
+
+  /// `create_by` is the registered creator. `entered_by` and `update_by` are
+  /// the person who pressed Create. When [enteredByStaffLookupKey] is omitted,
+  /// that person is the creator.
+  static Future<void> _writeCreateActors(
+    Map<String, dynamic> map, {
+    String? creatorStaffLookupKey,
+    String? enteredByStaffLookupKey,
+  }) async {
+    final creatorLookup = creatorStaffLookupKey?.trim();
+    String? creatorId;
+    if (creatorLookup != null && creatorLookup.isNotEmpty) {
+      creatorId = await _staffRowIdForAssigneeKey(creatorLookup);
+      if (creatorId != null && creatorId.isNotEmpty) {
+        map['create_by'] = creatorId;
+      }
+    }
+    final enteredLookup = enteredByStaffLookupKey?.trim();
+    final enteredSource = (enteredLookup != null && enteredLookup.isNotEmpty)
+        ? enteredLookup
+        : creatorLookup;
+    String? enteredId;
+    if (enteredSource != null && enteredSource.isNotEmpty) {
+      enteredId = enteredSource == creatorLookup
+          ? creatorId
+          : await _staffRowIdForAssigneeKey(enteredSource);
+    }
+    if (enteredId != null && enteredId.isNotEmpty) {
+      map['entered_by'] = enteredId;
+      map['update_by'] = enteredId;
+    } else if (creatorId != null && creatorId.isNotEmpty) {
+      map['update_by'] = creatorId;
+    }
+  }
 
   /// Loads all staff for multi-select; values stored in `task.assignee_xx` are [`StaffListRow.id`].
   static Future<List<StaffListRow>> fetchStaffListForTaskPicker() async {
@@ -5150,6 +5239,7 @@ class DatabaseService {
     String status = 'Incomplete',
     String commencementStatus = 'Commenced',
     String? creatorStaffLookupKey,
+    String? enteredByStaffLookupKey,
 
     /// `staff.app_id` or uuid; stored as `task.pic` (staff id).
     String? picStaffLookupKey,
@@ -5201,14 +5291,11 @@ class DatabaseService {
       if (sp != null && sp.isNotEmpty) {
         map['subproject_id'] = sp;
       }
-      final lookup = creatorStaffLookupKey?.trim();
-      if (lookup != null && lookup.isNotEmpty) {
-        final staffId = await _staffRowIdForAssigneeKey(lookup);
-        if (staffId != null && staffId.isNotEmpty) {
-          map['create_by'] = staffId;
-          map['update_by'] = staffId;
-        }
-      }
+      await _writeCreateActors(
+        map,
+        creatorStaffLookupKey: creatorStaffLookupKey,
+        enteredByStaffLookupKey: enteredByStaffLookupKey,
+      );
       if (startDate != null) {
         map['start_date'] = HkTime.dateOnlyHkMidnightForDb(startDate);
       }
@@ -5951,6 +6038,7 @@ class DatabaseService {
     required List<String?> assigneeStaffUuids,
     required String picStaffUuid,
     String? creatorStaffLookupKey,
+    String? enteredByStaffLookupKey,
     String? initialComment,
     String? changeDueReason,
     String? commencementNote,
@@ -5985,14 +6073,11 @@ class DatabaseService {
         'update_date': now,
         'last_updated': now,
       };
-      final lookup = creatorStaffLookupKey?.trim();
-      if (lookup != null && lookup.isNotEmpty) {
-        final staffId = await _staffRowIdForAssigneeKey(lookup);
-        if (staffId != null && staffId.isNotEmpty) {
-          map['create_by'] = staffId;
-          map['update_by'] = staffId;
-        }
-      }
+      await _writeCreateActors(
+        map,
+        creatorStaffLookupKey: creatorStaffLookupKey,
+        enteredByStaffLookupKey: enteredByStaffLookupKey,
+      );
       if (startDate != null) {
         map['start_date'] = HkTime.dateOnlyHkMidnightForDb(startDate);
       }
@@ -7048,6 +7133,1348 @@ class DatabaseService {
           .from('forum_thread')
           .update(threadUpdate)
           .eq('id', threadId);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  static String _proposalRaisedByStage(String? raw) {
+    switch ((raw ?? '').trim()) {
+      case '':
+      case 'Noted':
+      case 'In discussion':
+      case 'Taken up':
+        return 'Requested';
+      default:
+        return raw!.trim();
+    }
+  }
+
+  static String _proposalRaisedOnStage(String? raw) {
+    switch ((raw ?? '').trim()) {
+      case '':
+      case 'Noted':
+      case 'Proposed':
+        return 'Received';
+      case 'In discussion':
+        return 'Studying';
+      case 'Not able to take up':
+        return 'Cannot take up';
+      case 'Closed':
+        return 'Completed';
+      default:
+        return raw!.trim();
+    }
+  }
+
+  static String _proposalSolutionRecord(String? raw) {
+    switch ((raw ?? '').trim()) {
+      case '':
+      case 'Noted':
+      case 'Suggested':
+        return 'Drafted';
+      case 'Not able to take up':
+      case 'In discussion':
+        return 'Reviewing';
+      case 'Agreed':
+        return 'Chosen';
+      case 'Closed':
+        return 'Set aside';
+      default:
+        return raw!.trim();
+    }
+  }
+
+  static DateTime? _proposalDate(Object? raw) {
+    final text = raw?.toString().trim() ?? '';
+    if (text.isEmpty) return null;
+    final parsed = DateTime.tryParse(text);
+    if (parsed == null) return null;
+    return DateTime(parsed.year, parsed.month, parsed.day);
+  }
+
+  static String? _proposalDateText(DateTime? date) {
+    if (date == null) return null;
+    final m = date.month.toString().padLeft(2, '0');
+    final d = date.day.toString().padLeft(2, '0');
+    return '${date.year}-$m-$d';
+  }
+
+  static Future<Map<String, String>> _proposalStaffNames(
+    Iterable<String?> ids,
+  ) async {
+    final wanted = ids
+        .map((id) => id?.trim() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (wanted.isEmpty) return const {};
+    final rows = await PostgrestClient.instance
+        .from('staff')
+        .select('id, name')
+        .inFilter('id', wanted.toList());
+    final names = <String, String>{};
+    for (final raw in (rows as List)) {
+      final row = Map<String, dynamic>.from(raw as Map);
+      final id = row['id']?.toString() ?? '';
+      if (id.isEmpty) continue;
+      names[id] = row['name']?.toString().trim() ?? '';
+    }
+    return names;
+  }
+
+  static const _proposalSelect =
+      'id, title, request, created_by, raised_on_representative, date_wanted, answer_date_wanted, date_developed_deployed, answer_date_developed, agreed_date, raised_by_record, raised_on_record, created_at, updated_at';
+
+  static bool _proposalStaffHit(String? value, Set<String> keys) {
+    final v = value?.trim();
+    if (v == null || v.isEmpty) return false;
+    if (keys.contains(v)) return true;
+    final lower = v.toLowerCase();
+    for (final key in keys) {
+      if (key.toLowerCase() == lower) return true;
+    }
+    return false;
+  }
+
+  static String _proposalKey(String? value) => value?.trim().toLowerCase() ?? '';
+
+  /// Staff who make a proposal visible: the viewer, their subordinates, and
+  /// everyone in an office whose boss office is the viewer's office.
+  static Future<Set<String>> _proposalVisibilityStaffUuids(
+    TaskFetchVisibility visibility,
+  ) async {
+    final ids = <String>{...visibility.staffUuidsForAssigneeFilter};
+    try {
+      final db = PostgrestClient.instance;
+      final staffRows = await db.from('staff').select('id, app_id, team_id');
+      final teamRows = await db.from('team').select('team_id, office_id');
+      final officeRows = await db
+          .from('office')
+          .select('office_id, boss_office_id');
+      final officeByTeam = <String, String>{};
+      final staffList = staffRows as List;
+      for (final raw in (teamRows as List)) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        final team = _proposalKey(row['team_id']?.toString());
+        final office = row['office_id']?.toString().trim() ?? '';
+        if (team.isNotEmpty && office.isNotEmpty) officeByTeam[team] = office;
+      }
+      final viewerUuid = _proposalKey(visibility.supervisorStaffUuid);
+      final viewerApp = _proposalKey(visibility.supervisorStaffAppId);
+      String? viewerOffice;
+      for (final raw in staffList) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        final id = _proposalKey(row['id']?.toString());
+        final app = _proposalKey(row['app_id']?.toString());
+        if (id != viewerUuid && app != viewerApp) continue;
+        viewerOffice = officeByTeam[_proposalKey(row['team_id']?.toString())];
+        break;
+      }
+      final boss = _proposalKey(viewerOffice);
+      if (boss.isEmpty) return ids;
+      final covered = <String>{};
+      for (final raw in (officeRows as List)) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        if (_proposalKey(row['boss_office_id']?.toString()) != boss) continue;
+        final office = _proposalKey(row['office_id']?.toString());
+        if (office.isNotEmpty) covered.add(office);
+      }
+      if (covered.isEmpty) return ids;
+      for (final raw in staffList) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        final office = _proposalKey(
+          officeByTeam[_proposalKey(row['team_id']?.toString())],
+        );
+        if (!covered.contains(office)) continue;
+        final id = row['id']?.toString().trim() ?? '';
+        if (id.isNotEmpty) ids.add(id);
+      }
+    } catch (e, st) {
+      debugPrint('proposal boss office visibility: $e\n$st');
+    }
+    return ids;
+  }
+
+  /// Proposal ids where the viewer, a subordinate, or someone in an office
+  /// under the viewer's boss office is the creator, the raised-on
+  /// representative, or on either list.
+  static Future<Set<String>> _visibleProposalIds(
+    TaskFetchVisibility visibility,
+  ) async {
+    final uuids = (await _proposalVisibilityStaffUuids(visibility)).toList();
+    if (uuids.isEmpty) return {};
+    final ids = <String>{};
+    void absorb(dynamic res, String field) {
+      for (final raw in (res as List)) {
+        final id = (raw as Map)[field]?.toString().trim();
+        if (id != null && id.isNotEmpty) ids.add(id);
+      }
+    }
+
+    const chunkSize = 40;
+    for (var i = 0; i < uuids.length; i += chunkSize) {
+      final chunk = uuids.sublist(i, min(i + chunkSize, uuids.length));
+      try {
+        absorb(
+          await PostgrestClient.instance
+              .from('proposal_member')
+              .select('proposal_id')
+              .inFilter('staff_id', chunk),
+          'proposal_id',
+        );
+      } catch (e, st) {
+        debugPrint('fetchProposals members: $e\n$st');
+      }
+      try {
+        absorb(
+          await PostgrestClient.instance
+              .from('proposal')
+              .select('id')
+              .inFilter('created_by', chunk),
+          'id',
+        );
+      } catch (e, st) {
+        debugPrint('fetchProposals created_by: $e\n$st');
+      }
+      try {
+        absorb(
+          await PostgrestClient.instance
+              .from('proposal')
+              .select('id')
+              .inFilter('raised_on_representative', chunk),
+          'id',
+        );
+      } catch (e, st) {
+        debugPrint('fetchProposals raised_on_representative: $e\n$st');
+      }
+    }
+    return ids;
+  }
+
+  /// When [visibility] is null, every proposal is returned. That is the super
+  /// admin view. Otherwise the viewer sees a proposal they or a subordinate
+  /// are on, and every proposal created or assigned to an office that names
+  /// the viewer's office as its boss office.
+  static Future<List<ProposalRecord>> fetchProposals({
+    TaskFetchVisibility? visibility,
+  }) async {
+    if (!_enabled) return const [];
+    visibility = await enrichTaskFetchVisibility(visibility);
+    if (visibility != null && !visibility.isConfigured) return const [];
+    final db = PostgrestClient.instance;
+    if (visibility == null) {
+      final rows = await db
+          .from('proposal')
+          .select(_proposalSelect)
+          .order('updated_at', ascending: false);
+      return _withProposalListFields([
+        for (final raw in (rows as List))
+          _proposalFromRow(Map<String, dynamic>.from(raw as Map)),
+      ]);
+    }
+    final ids = (await _visibleProposalIds(visibility)).toList();
+    if (ids.isEmpty) return const [];
+    final byId = <String, ProposalRecord>{};
+    const chunkSize = 80;
+    for (var i = 0; i < ids.length; i += chunkSize) {
+      final chunk = ids.sublist(i, min(i + chunkSize, ids.length));
+      final rows = await db
+          .from('proposal')
+          .select(_proposalSelect)
+          .inFilter('id', chunk);
+      for (final raw in (rows as List)) {
+        final proposal = _proposalFromRow(
+          Map<String, dynamic>.from(raw as Map),
+        );
+        if (proposal.id.isNotEmpty) byId[proposal.id] = proposal;
+      }
+    }
+    final list = byId.values.toList()
+      ..sort((a, b) {
+        final au = a.updatedAt ?? a.createdAt;
+        final bu = b.updatedAt ?? b.createdAt;
+        if (au == null && bu == null) return 0;
+        if (au == null) return 1;
+        if (bu == null) return -1;
+        return bu.compareTo(au);
+      });
+    return _withProposalListFields(list);
+  }
+
+  static Future<List<ProposalRecord>> _withProposalListFields(
+    List<ProposalRecord> list,
+  ) async {
+    if (list.isEmpty) return list;
+    final staffIds = [
+      for (final proposal in list) ...[
+        proposal.createdBy,
+        proposal.raisedOnRepresentative,
+      ],
+    ];
+    final names = await _proposalStaffNames(staffIds);
+    final places = await _proposalStaffPlaces(staffIds);
+    final proposalIds = [for (final proposal in list) proposal.id];
+    final meetings = await _proposalListMeetings(proposalIds);
+    final work = await _proposalListWorkCounts(proposalIds);
+    ({String office, String team}) placeOf(String? id) =>
+        places[id?.trim() ?? ''] ?? (office: '', team: '');
+    return [
+      for (final proposal in list)
+        proposal.copyWithListFields(
+          raisedByRepName: names[proposal.createdBy ?? ''] ?? '',
+          raisedOnRepName: names[proposal.raisedOnRepresentative ?? ''] ?? '',
+          raisedByOffice: placeOf(proposal.createdBy).office,
+          raisedByTeam: placeOf(proposal.createdBy).team,
+          raisedOnOffice: placeOf(proposal.raisedOnRepresentative).office,
+          raisedOnTeam: placeOf(proposal.raisedOnRepresentative).team,
+          meetings: meetings[proposal.id] ?? const [],
+          workCompleted: work[proposal.id]?.completed ?? 0,
+          workCount: work[proposal.id]?.count ?? 0,
+        ),
+    ];
+  }
+
+  /// Office and team of a staff row. `staff.team_id` may be `team.id` or `team.team_id`.
+  static Future<Map<String, ({String office, String team})>> _proposalStaffPlaces(
+    Iterable<String?> ids,
+  ) async {
+    final wanted = ids
+        .map((id) => id?.trim() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (wanted.isEmpty) return const {};
+    try {
+      final db = PostgrestClient.instance;
+      final staffRows = await db
+          .from('staff')
+          .select('id, team_id')
+          .inFilter('id', wanted.toList());
+      List<Map<String, dynamic>> teamRows;
+      try {
+        final res = await db
+            .from('team')
+            .select('id, team_id, team_name, office_id');
+        teamRows = [
+          for (final raw in (res as List)) Map<String, dynamic>.from(raw as Map),
+        ];
+      } catch (_) {
+        final res = await db.from('team').select('team_id, team_name, office_id');
+        teamRows = [
+          for (final raw in (res as List)) Map<String, dynamic>.from(raw as Map),
+        ];
+      }
+      final officeRows = await db.from('office').select('office_id, office_name');
+      final teamByKey = <String, ({String name, String officeId})>{};
+      for (final row in teamRows) {
+        final name = row['team_name']?.toString().trim() ?? '';
+        final officeId = row['office_id']?.toString().trim() ?? '';
+        final place = (name: name, officeId: officeId);
+        for (final key in [row['id'], row['team_id']]) {
+          final text = key?.toString().trim().toLowerCase() ?? '';
+          if (text.isNotEmpty) teamByKey[text] = place;
+        }
+      }
+      final officeByKey = <String, String>{};
+      for (final raw in (officeRows as List)) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        final id = row['office_id']?.toString().trim().toLowerCase() ?? '';
+        final name = row['office_name']?.toString().trim() ?? '';
+        if (id.isNotEmpty) officeByKey[id] = name;
+      }
+      final out = <String, ({String office, String team})>{};
+      for (final raw in (staffRows as List)) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        final id = row['id']?.toString().trim() ?? '';
+        if (id.isEmpty) continue;
+        final teamKey = row['team_id']?.toString().trim().toLowerCase() ?? '';
+        final team = teamByKey[teamKey];
+        final officeId = team?.officeId.toLowerCase() ?? '';
+        out[id] = (
+          office: officeByKey[officeId] ?? '',
+          team: team?.name ?? '',
+        );
+      }
+      return out;
+    } catch (e, st) {
+      debugPrint('_proposalStaffPlaces: $e\n$st');
+      return const {};
+    }
+  }
+
+  /// Completed and total linked tasks and sub-tasks for each proposal.
+  /// Paused, deleted, and missing work is left out, the same as the slide.
+  static Future<Map<String, ({int completed, int count})>>
+  _proposalListWorkCounts(List<String> proposalIds) async {
+    final ids = proposalIds.where((id) => id.trim().isNotEmpty).toList();
+    if (ids.isEmpty) return const {};
+    try {
+      final db = PostgrestClient.instance;
+      const chunkSize = 80;
+      final solutionProposal = <String, String>{};
+      for (var i = 0; i < ids.length; i += chunkSize) {
+        final chunk = ids.sublist(i, min(i + chunkSize, ids.length));
+        final rows = await db
+            .from('proposal_solution')
+            .select('id, proposal_id')
+            .inFilter('proposal_id', chunk);
+        for (final raw in (rows as List)) {
+          final row = Map<String, dynamic>.from(raw as Map);
+          final solutionId = row['id']?.toString().trim() ?? '';
+          final proposalId = row['proposal_id']?.toString().trim() ?? '';
+          if (solutionId.isEmpty || proposalId.isEmpty) continue;
+          solutionProposal[solutionId] = proposalId;
+        }
+      }
+      if (solutionProposal.isEmpty) return const {};
+      final solutionIds = solutionProposal.keys.toList();
+      final links = <({String proposalId, String taskId, String subtaskId})>[];
+      for (var i = 0; i < solutionIds.length; i += chunkSize) {
+        final chunk = solutionIds.sublist(i, min(i + chunkSize, solutionIds.length));
+        final rows = await db
+            .from('proposal_solution_link')
+            .select('solution_id, task_id, subtask_id')
+            .inFilter('solution_id', chunk);
+        for (final raw in (rows as List)) {
+          final row = Map<String, dynamic>.from(raw as Map);
+          final solutionId = row['solution_id']?.toString().trim() ?? '';
+          final proposalId = solutionProposal[solutionId] ?? '';
+          if (proposalId.isEmpty) continue;
+          links.add((
+            proposalId: proposalId,
+            taskId: row['task_id']?.toString().trim() ?? '',
+            subtaskId: row['subtask_id']?.toString().trim() ?? '',
+          ));
+        }
+      }
+      final taskFacts = await _proposalWorkFacts('task', {
+        for (final link in links)
+          if (link.subtaskId.isEmpty && link.taskId.isNotEmpty) link.taskId,
+      });
+      final subtaskFacts = await _proposalWorkFacts('subtask', {
+        for (final link in links)
+          if (link.subtaskId.isNotEmpty) link.subtaskId,
+      });
+      final out = <String, ({int completed, int count})>{};
+      for (final link in links) {
+        final fact = link.subtaskId.isNotEmpty
+            ? subtaskFacts[link.subtaskId]
+            : taskFacts[link.taskId];
+        if (fact == null || !proposalWorkCanLink(fact.workStatus)) continue;
+        final current = out[link.proposalId] ?? (completed: 0, count: 0);
+        out[link.proposalId] = (
+          completed: current.completed + (fact.workStatus == 'Completed' ? 1 : 0),
+          count: current.count + 1,
+        );
+      }
+      return out;
+    } catch (e, st) {
+      debugPrint('_proposalListWorkCounts: $e\n$st');
+      return const {};
+    }
+  }
+
+  static Future<Map<String, List<ProposalMeeting>>> _proposalListMeetings(
+    List<String> proposalIds,
+  ) async {
+    final ids = proposalIds.where((id) => id.trim().isNotEmpty).toList();
+    if (ids.isEmpty) return const {};
+    final rows = <Map<String, dynamic>>[];
+    const chunkSize = 80;
+    final db = PostgrestClient.instance;
+    for (var i = 0; i < ids.length; i += chunkSize) {
+      final chunk = ids.sublist(i, min(i + chunkSize, ids.length));
+      final res = await db
+          .from('proposal_meeting')
+          .select(
+            'id, proposal_id, meeting_date, summary, raised_by_agreement, raised_on_agreement, created_at',
+          )
+          .inFilter('proposal_id', chunk);
+      for (final raw in (res as List)) {
+        rows.add(Map<String, dynamic>.from(raw as Map));
+      }
+    }
+    final actions = <String, List<Map<String, dynamic>>>{};
+    final meetingIds = [
+      for (final row in rows)
+        if ((row['id']?.toString() ?? '').isNotEmpty) row['id'].toString(),
+    ];
+    for (var i = 0; i < meetingIds.length; i += chunkSize) {
+      final chunk = meetingIds.sublist(i, min(i + chunkSize, meetingIds.length));
+      final res = await db
+          .from('proposal_meeting_action')
+          .select('meeting_id, body, sort_order')
+          .inFilter('meeting_id', chunk);
+      for (final raw in (res as List)) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        final id = row['meeting_id']?.toString() ?? '';
+        actions.putIfAbsent(id, () => []).add(row);
+      }
+    }
+    int byTime(Map<String, dynamic> a, Map<String, dynamic> b) {
+      final ad = _proposalDate(a['meeting_date']);
+      final bd = _proposalDate(b['meeting_date']);
+      if (ad != null && bd != null) {
+        final cmp = ad.compareTo(bd);
+        if (cmp != 0) return cmp;
+      } else if (ad == null && bd != null) {
+        return 1;
+      } else if (ad != null && bd == null) {
+        return -1;
+      }
+      final ac = DateTime.tryParse(a['created_at']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+      final bc = DateTime.tryParse(b['created_at']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+      return ac.compareTo(bc);
+    }
+
+    final grouped = <String, List<Map<String, dynamic>>>{};
+    for (final row in rows) {
+      final id = row['proposal_id']?.toString() ?? '';
+      grouped.putIfAbsent(id, () => []).add(row);
+    }
+    final result = <String, List<ProposalMeeting>>{};
+    for (final entry in grouped.entries) {
+      final ordered = entry.value..sort(byTime);
+      result[entry.key] = [
+        for (final row in ordered)
+          ProposalMeeting(
+            id: row['id']?.toString() ?? '',
+            meetingDate: _proposalDate(row['meeting_date']),
+            summary: row['summary']?.toString() ?? '',
+            actions: _proposalActionBodies(actions[row['id']?.toString() ?? '']),
+            raisedByAgreement: row['raised_by_agreement']?.toString() ?? '',
+            raisedOnAgreement: row['raised_on_agreement']?.toString() ?? '',
+          ),
+      ];
+    }
+    return result;
+  }
+
+  static List<String> _proposalActionBodies(List<Map<String, dynamic>>? rows) {
+    if (rows == null || rows.isEmpty) return const [];
+    final ordered = [...rows]..sort((a, b) {
+      final as = (a['sort_order'] as num?)?.toInt() ?? 0;
+      final bs = (b['sort_order'] as num?)?.toInt() ?? 0;
+      return as.compareTo(bs);
+    });
+    return [for (final row in ordered) row['body']?.toString() ?? ''];
+  }
+
+  static ProposalRecord _proposalFromRow(Map<String, dynamic> row) {
+    return ProposalRecord(
+      id: row['id']?.toString() ?? '',
+      title: row['title']?.toString() ?? '',
+      request: row['request']?.toString() ?? '',
+      createdBy: row['created_by']?.toString(),
+      raisedOnRepresentative: row['raised_on_representative']?.toString(),
+      dateWanted: _proposalDate(row['date_wanted']),
+      answerDateWanted: row['answer_date_wanted']?.toString() ?? '',
+      dateDeveloped: _proposalDate(row['date_developed_deployed']),
+      answerDateDeveloped: row['answer_date_developed']?.toString() ?? '',
+      agreedDate: proposalAgreedDate(
+        dateWanted: _proposalDate(row['date_wanted']),
+        dateDeveloped: _proposalDate(row['date_developed_deployed']),
+      ),
+      raisedByRecord: _proposalRaisedByStage(row['raised_by_record']?.toString()),
+      raisedOnRecord: _proposalRaisedOnStage(row['raised_on_record']?.toString()),
+      createdAt: DateTime.tryParse(row['created_at']?.toString() ?? ''),
+      updatedAt: DateTime.tryParse(row['updated_at']?.toString() ?? ''),
+    );
+  }
+
+  static Future<ProposalDetail?> fetchProposalDetail(
+    String proposalId, {
+    TaskFetchVisibility? visibility,
+  }) async {
+    if (!_enabled) return null;
+    final id = proposalId.trim();
+    if (id.isEmpty) return null;
+    final row = await PostgrestClient.instance
+        .from('proposal')
+        .select(_proposalSelect)
+        .eq('id', id)
+        .maybeSingle();
+    if (row == null) return null;
+    final proposal = _proposalFromRow(row);
+    final memberRows = await PostgrestClient.instance
+        .from('proposal_member')
+        .select('staff_id, side')
+        .eq('proposal_id', id);
+    final commentRows = await PostgrestClient.instance
+        .from('proposal_comment')
+        .select('id, body, created_by, created_at')
+        .eq('proposal_id', id)
+        .order('created_at');
+    final meetingRows = await PostgrestClient.instance
+        .from('proposal_meeting')
+        .select(
+          'id, meeting_date, summary, raised_by_agreement, raised_on_agreement, combined_agreement, created_by, created_at',
+        )
+        .eq('proposal_id', id)
+        .order('meeting_date', ascending: true)
+        .order('created_at', ascending: true);
+    final meetings = <ProposalMeeting>[];
+    for (final raw in (meetingRows as List)) {
+      final meeting = Map<String, dynamic>.from(raw as Map);
+      final meetingId = meeting['id']?.toString() ?? '';
+      final actionRows = await PostgrestClient.instance
+          .from('proposal_meeting_action')
+          .select('body, sort_order')
+          .eq('meeting_id', meetingId)
+          .order('sort_order');
+      meetings.add(
+        ProposalMeeting(
+          id: meetingId,
+          meetingDate: _proposalDate(meeting['meeting_date']),
+          summary: meeting['summary']?.toString() ?? '',
+          actions: [
+            for (final action in (actionRows as List))
+              Map<String, dynamic>.from(action as Map)['body']?.toString() ??
+                  '',
+          ],
+          raisedByAgreement: meeting['raised_by_agreement']?.toString() ?? '',
+          raisedOnAgreement: meeting['raised_on_agreement']?.toString() ?? '',
+          combinedAgreement: meeting['combined_agreement']?.toString() ?? '',
+          createdBy: meeting['created_by']?.toString(),
+        ),
+      );
+    }
+    final solutionRows = await PostgrestClient.instance
+        .from('proposal_solution')
+        .select('id, plan, solution_record, solution_date, sort_order')
+        .eq('proposal_id', id)
+        .order('sort_order');
+    final solutions = <ProposalSolution>[];
+    for (final raw in (solutionRows as List)) {
+      final solution = Map<String, dynamic>.from(raw as Map);
+      final solutionId = solution['id']?.toString() ?? '';
+      final linkRows = await PostgrestClient.instance
+          .from('proposal_solution_link')
+          .select('task_id, subtask_id, label')
+          .eq('solution_id', solutionId);
+      solutions.add(
+        ProposalSolution(
+          id: solutionId,
+          plan: solution['plan']?.toString() ?? '',
+          record: _proposalSolutionRecord(
+            solution['solution_record']?.toString(),
+          ),
+          date: _proposalDate(solution['solution_date']),
+          sortOrder: (solution['sort_order'] as num?)?.toInt() ?? 0,
+          links: [
+            for (final link in (linkRows as List))
+              ProposalSolutionLink(
+                taskId: Map<String, dynamic>.from(link as Map)['task_id']
+                    ?.toString(),
+                subtaskId: Map<String, dynamic>.from(link)['subtask_id']
+                    ?.toString(),
+                label:
+                    Map<String, dynamic>.from(link)['label']?.toString() ?? '',
+              ),
+          ],
+        ),
+      );
+    }
+    final memberList = memberRows as List;
+    visibility = await enrichTaskFetchVisibility(visibility);
+    if (visibility != null) {
+      final keys = visibility.isConfigured
+          ? await _proposalVisibilityStaffUuids(visibility)
+          : const <String>{};
+      final visible = keys.isNotEmpty &&
+          (_proposalStaffHit(proposal.createdBy, keys) ||
+              _proposalStaffHit(proposal.raisedOnRepresentative, keys) ||
+              memberList.any(
+                (raw) => _proposalStaffHit(
+                  Map<String, dynamic>.from(raw as Map)['staff_id']?.toString(),
+                  keys,
+                ),
+              ));
+      if (!visible) return null;
+    }
+    final commentList = commentRows as List;
+    final nameIds = <String?>[
+      proposal.createdBy,
+      proposal.raisedOnRepresentative,
+      for (final raw in memberList)
+        Map<String, dynamic>.from(raw as Map)['staff_id']?.toString(),
+      for (final raw in commentList)
+        Map<String, dynamic>.from(raw as Map)['created_by']?.toString(),
+    ];
+    final names = await _proposalStaffNames(nameIds);
+    Map<String, dynamic> rowOf(Object? raw) =>
+        Map<String, dynamic>.from(raw as Map);
+    return ProposalDetail(
+      proposal: proposal,
+      members: [
+        for (final raw in memberList)
+          ProposalMember(
+            staffId: rowOf(raw)['staff_id']?.toString() ?? '',
+            side: rowOf(raw)['side']?.toString() ?? '',
+            name: names[rowOf(raw)['staff_id']?.toString() ?? ''] ?? '',
+          ),
+      ],
+      comments: [
+        for (final raw in commentList)
+          ProposalComment(
+            id: rowOf(raw)['id']?.toString() ?? '',
+            body: rowOf(raw)['body']?.toString() ?? '',
+            createdBy: rowOf(raw)['created_by']?.toString(),
+            authorName: names[rowOf(raw)['created_by']?.toString() ?? ''] ?? '',
+            createdAt: DateTime.tryParse(
+              rowOf(raw)['created_at']?.toString() ?? '',
+            ),
+          ),
+      ],
+      meetings: meetings,
+      solutions: await _withProposalLinkDueDates(solutions),
+    );
+  }
+
+  static Future<List<ProposalSolution>> _withProposalLinkDueDates(
+    List<ProposalSolution> solutions,
+  ) async {
+    final taskIds = <String>{};
+    final subtaskIds = <String>{};
+    for (final solution in solutions) {
+      for (final link in solution.links) {
+        final subtaskId = link.subtaskId?.trim() ?? '';
+        final taskId = link.taskId?.trim() ?? '';
+        if (subtaskId.isNotEmpty) {
+          subtaskIds.add(subtaskId);
+        } else if (taskId.isNotEmpty) {
+          taskIds.add(taskId);
+        }
+      }
+    }
+    final taskDue = await _proposalWorkFacts('task', taskIds);
+    final subtaskDue = await _proposalWorkFacts('subtask', subtaskIds);
+    return [
+      for (final solution in solutions)
+        ProposalSolution(
+          id: solution.id,
+          plan: solution.plan,
+          record: solution.record,
+          date: null,
+          sortOrder: solution.sortOrder,
+          links: [
+            for (final link in solution.links)
+              if (_proposalLinkFact(link, taskDue, subtaskDue)
+                  case final fact?)
+                if (proposalWorkCanLink(fact.workStatus))
+                  ProposalSolutionLink(
+                    label: link.label,
+                    taskId: link.taskId,
+                    subtaskId: link.subtaskId,
+                    dueDate: fact.due,
+                    workStatus: fact.workStatus,
+                  ),
+          ],
+        ),
+    ];
+  }
+
+  static ({DateTime? due, String workStatus})? _proposalLinkFact(
+    ProposalSolutionLink link,
+    Map<String, ({DateTime? due, String workStatus})> taskDue,
+    Map<String, ({DateTime? due, String workStatus})> subtaskDue,
+  ) {
+    final subtaskId = link.subtaskId?.trim() ?? '';
+    if (subtaskId.isNotEmpty) return subtaskDue[subtaskId];
+    return taskDue[link.taskId?.trim() ?? ''];
+  }
+
+  static Future<Map<String, ({DateTime? due, String workStatus})>>
+  _proposalWorkFacts(String table, Set<String> ids) async {
+    final clean = ids.where((id) => id.trim().isNotEmpty).toList();
+    if (clean.isEmpty) return const {};
+    final out = <String, ({DateTime? due, String workStatus})>{};
+    const chunkSize = 80;
+    for (var i = 0; i < clean.length; i += chunkSize) {
+      final chunk = clean.sublist(i, min(i + chunkSize, clean.length));
+      final rows = await PostgrestClient.instance
+          .from(table)
+          .select('id, due_date, status, pause_status')
+          .inFilter('id', chunk);
+      for (final raw in (rows as List)) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        final id = row['id']?.toString().trim() ?? '';
+        if (id.isEmpty) continue;
+        out[id] = (
+          due: _proposalDate(row['due_date']),
+          workStatus: proposalWorkStatus(
+            status: row['status']?.toString(),
+            pauseStatus: row['pause_status']?.toString(),
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
+  /// Projects, sub-projects, tasks, and sub-tasks the raised-on representative
+  /// can see, using the same task visibility as that person.
+  static Future<List<ProposalWorkProject>> fetchProposalWorkTree(
+    String raisedOnStaffId,
+  ) async {
+    if (!_enabled) return const [];
+    final staffId = raisedOnStaffId.trim();
+    if (staffId.isEmpty) return const [];
+    final staff = await PostgrestClient.instance
+        .from('staff')
+        .select('id, app_id')
+        .eq('id', staffId)
+        .maybeSingle();
+    if (staff == null) return const [];
+    final appId = staff['app_id']?.toString().trim() ?? '';
+    final subordinates = appId.isEmpty
+        ? const <String>[]
+        : await fetchSubordinateAppIdsForSupervisor(appId);
+    final visibility = await enrichTaskFetchVisibility(
+      TaskFetchVisibility(
+        supervisorStaffAppId: appId.isEmpty ? null : appId,
+        supervisorStaffUuid: staffId,
+        subordinateStaffAppIds: subordinates,
+      ),
+    );
+    if (visibility == null || !visibility.isConfigured) return const [];
+    final loaded = await fetchTasks(visibility: visibility);
+    if (loaded == null || loaded.tasks.isEmpty) return const [];
+    final tasks = loaded.tasks
+        .where((task) => task.dbStatus?.trim().toLowerCase() != 'deleted')
+        .toList();
+    if (tasks.isEmpty) return const [];
+    final viaSubtask = loaded.taskIdsVisibleViaSubtask;
+    final keys = visibility.lookupKeys;
+    final subtasksByTask = await _proposalVisibleSubtasks(
+      taskIds: [for (final task in tasks) task.id],
+      viaSubtaskOnly: viaSubtask,
+      keys: keys,
+    );
+    final projects = <String, List<Task>>{};
+    for (final task in tasks) {
+      projects.putIfAbsent(task.projectId?.trim() ?? '', () => []).add(task);
+    }
+    final projectIds = projects.keys.where((id) => id.isNotEmpty).toSet();
+    final names = await fetchProjectSummariesByIds(projectIds);
+    int byName(String a, String b) =>
+        a.toLowerCase().compareTo(b.toLowerCase());
+    final result = <ProposalWorkProject>[];
+    for (final entry in projects.entries) {
+      final projectId = entry.key;
+      final projectName = projectId.isEmpty
+          ? 'No project'
+          : (names[projectId]?.name.trim().isNotEmpty == true
+                ? names[projectId]!.name.trim()
+                : '(Unnamed project)');
+      final groups = <String, List<Task>>{};
+      for (final task in entry.value) {
+        groups.putIfAbsent(task.subprojectId?.trim() ?? '', () => []).add(task);
+      }
+      final subIds = groups.keys.where((id) => id.isNotEmpty).toSet();
+      final subNames = await fetchSubprojectNamesByIds(subIds);
+      final builtGroups = <ProposalWorkGroup>[];
+      final named = groups.keys.where((id) => id.isNotEmpty).toList()
+        ..sort(
+          (a, b) => byName(
+            subNames[a]?.trim().isNotEmpty == true
+                ? subNames[a]!.trim()
+                : '(Unnamed sub-project)',
+            subNames[b]?.trim().isNotEmpty == true
+                ? subNames[b]!.trim()
+                : '(Unnamed sub-project)',
+          ),
+        );
+      for (final subId in named) {
+        final label = subNames[subId]?.trim() ?? '';
+        builtGroups.add(
+          _proposalWorkGroup(
+            id: subId,
+            name: label.isEmpty ? '(Unnamed sub-project)' : label,
+            tasks: groups[subId]!,
+            subtasksByTask: subtasksByTask,
+          ),
+        );
+      }
+      if (groups.containsKey('')) {
+        builtGroups.add(
+          _proposalWorkGroup(
+            id: '',
+            name: 'No sub-project',
+            tasks: groups['']!,
+            subtasksByTask: subtasksByTask,
+          ),
+        );
+      }
+      final visibleGroups = [
+        for (final group in builtGroups)
+          if (group.tasks.isNotEmpty) group,
+      ];
+      if (visibleGroups.isEmpty) continue;
+      result.add(
+        ProposalWorkProject(
+          id: projectId,
+          name: projectName,
+          groups: visibleGroups,
+        ),
+      );
+    }
+    result.sort((a, b) => byName(a.name, b.name));
+    final namedProjects = [
+      for (final project in result)
+        if (project.id.isNotEmpty) project,
+    ];
+    final noProject = [
+      for (final project in result)
+        if (project.id.isEmpty) project,
+    ];
+    return [...namedProjects, ...noProject];
+  }
+
+  static ProposalWorkGroup _proposalWorkGroup({
+    required String id,
+    required String name,
+    required List<Task> tasks,
+    required Map<String, List<ProposalWorkItem>> subtasksByTask,
+  }) {
+    final nodes = [
+      for (final task in tasks)
+        if (proposalWorkCanLink(
+          proposalWorkStatus(
+            status: task.dbStatus,
+            pauseStatus: task.pauseStatus,
+          ),
+        ))
+          ProposalWorkTaskNode(
+            id: task.id,
+            name: task.name.trim().isEmpty
+                ? '(Unnamed task)'
+                : task.name.trim(),
+            dueDate: task.endDate,
+            workStatus: proposalWorkStatus(
+              status: task.dbStatus,
+              pauseStatus: task.pauseStatus,
+            ),
+            subtasks: [
+              for (final sub in subtasksByTask[task.id] ?? const <ProposalWorkItem>[])
+                if (proposalWorkCanLink(sub.workStatus)) sub,
+            ],
+          ),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return ProposalWorkGroup(id: id, name: name, tasks: nodes);
+  }
+
+  static Future<Map<String, List<ProposalWorkItem>>> _proposalVisibleSubtasks({
+    required List<String> taskIds,
+    required Set<String> viaSubtaskOnly,
+    required Set<String> keys,
+  }) async {
+    final out = <String, List<ProposalWorkItem>>{};
+    if (taskIds.isEmpty) return out;
+    final assigneeSelect = [
+      for (var i = 1; i <= taskAssigneeSlotCount; i++)
+        'assignee_${i.toString().padLeft(2, '0')}',
+    ].join(', ');
+    const chunkSize = 40;
+    for (var i = 0; i < taskIds.length; i += chunkSize) {
+      final chunk = taskIds.sublist(i, min(i + chunkSize, taskIds.length));
+      final rows = await PostgrestClient.instance
+          .from('subtask')
+          .select(
+            'id, task_id, subtask_name, due_date, status, pause_status, create_by, pic, $assigneeSelect',
+          )
+          .inFilter('task_id', chunk);
+      for (final raw in (rows as List)) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        if ((row['status']?.toString() ?? '').trim().toLowerCase() ==
+            'deleted') {
+          continue;
+        }
+        final taskId = row['task_id']?.toString().trim() ?? '';
+        final id = row['id']?.toString().trim() ?? '';
+        if (taskId.isEmpty || id.isEmpty) continue;
+        if (viaSubtaskOnly.contains(taskId) &&
+            !_proposalRowVisibleTo(row, keys)) {
+          continue;
+        }
+        final name = row['subtask_name']?.toString().trim() ?? '';
+        out.putIfAbsent(taskId, () => []).add(
+          ProposalWorkItem(
+            id: id,
+            name: name.isEmpty ? '(Unnamed sub-task)' : name,
+            dueDate: _proposalDate(row['due_date']),
+            workStatus: proposalWorkStatus(
+              status: row['status']?.toString(),
+              pauseStatus: row['pause_status']?.toString(),
+            ),
+          ),
+        );
+      }
+    }
+    for (final list in out.values) {
+      list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    }
+    return out;
+  }
+
+  static bool _proposalRowVisibleTo(Map<String, dynamic> row, Set<String> keys) {
+    if (_proposalStaffHit(row['create_by']?.toString(), keys)) return true;
+    if (_proposalStaffHit(row['pic']?.toString(), keys)) return true;
+    for (var i = 1; i <= taskAssigneeSlotCount; i++) {
+      final key = 'assignee_${i.toString().padLeft(2, '0')}';
+      if (_proposalStaffHit(row[key]?.toString(), keys)) return true;
+    }
+    return false;
+  }
+
+  static Future<({String? error, String? id})> createProposal({
+    required String title,
+    required String request,
+    required String creatorStaffId,
+    required List<String> raisedByStaffIds,
+    required List<String> raisedOnStaffIds,
+    DateTime? dateWanted,
+    String raisedByRecord = 'Requested',
+  }) async {
+    if (!_enabled) return (error: 'Database not configured', id: null);
+    final name = title.trim();
+    if (name.isEmpty) return (error: 'Title is required.', id: null);
+    final creator = creatorStaffId.trim();
+    if (creator.isEmpty) return (error: 'Creator is required.', id: null);
+    try {
+      final id = const Uuid().v4();
+      final now = HkTime.timestampForDb();
+      final raisedBy = {...raisedByStaffIds.map((id) => id.trim()), creator}
+        ..removeWhere((id) => id.isEmpty);
+      final raisedOn = raisedOnStaffIds
+          .map((id) => id.trim())
+          .where((id) => id.isNotEmpty && !raisedBy.contains(id))
+          .toSet();
+      if (raisedOn.isEmpty) {
+        return (
+          error: 'Raised on must include at least one person.',
+          id: null,
+        );
+      }
+      await PostgrestClient.instance.from('proposal').insert({
+        'id': id,
+        'title': name,
+        'request': request.trim(),
+        'created_by': creator,
+        'date_wanted': _proposalDateText(dateWanted),
+        'raised_by_record': _proposalRaisedByStage(raisedByRecord),
+        'raised_on_record': 'Received',
+        'agreed_date': null,
+        'created_at': now,
+        'updated_at': now,
+      });
+      for (final staffId in raisedBy) {
+        await PostgrestClient.instance.from('proposal_member').insert({
+          'id': const Uuid().v4(),
+          'proposal_id': id,
+          'side': 'raised_by',
+          'staff_id': staffId,
+        });
+      }
+      for (final staffId in raisedOn) {
+        await PostgrestClient.instance.from('proposal_member').insert({
+          'id': const Uuid().v4(),
+          'proposal_id': id,
+          'side': 'raised_on',
+          'staff_id': staffId,
+        });
+      }
+      await PostgrestClient.instance.from('proposal_solution').insert({
+        'id': const Uuid().v4(),
+        'proposal_id': id,
+        'plan': '',
+        'solution_record': 'Drafted',
+        'sort_order': 0,
+      });
+      return (error: null, id: id);
+    } catch (e) {
+      return (error: e.toString(), id: null);
+    }
+  }
+
+  static Future<String?> saveProposalDetail({
+    required ProposalRecord proposal,
+    required List<String> raisedByStaffIds,
+    required List<String> raisedOnStaffIds,
+    required List<ProposalMeeting> meetings,
+    required List<ProposalSolution> solutions,
+  }) async {
+    if (!_enabled) return 'Database not configured';
+    final title = proposal.title.trim();
+    if (title.isEmpty) return 'Title is required.';
+    try {
+      final creator = proposal.createdBy?.trim() ?? '';
+      final raisedBy = {...raisedByStaffIds.map((id) => id.trim()), creator}
+        ..removeWhere((id) => id.isEmpty);
+      final raisedOn = raisedOnStaffIds
+          .map((id) => id.trim())
+          .where((id) => id.isNotEmpty && !raisedBy.contains(id))
+          .toSet();
+      if (raisedOn.isEmpty) {
+        return 'Raised on must include at least one person.';
+      }
+      final representative = proposal.raisedOnRepresentative?.trim() ?? '';
+      final keptRepresentative =
+          representative.isNotEmpty && raisedOn.contains(representative)
+          ? representative
+          : null;
+      final agreed = proposalAgreedDate(
+        dateWanted: proposal.dateWanted,
+        dateDeveloped: proposal.dateDeveloped,
+      );
+      await PostgrestClient.instance.from('proposal').update({
+        'title': title,
+        'request': proposal.request.trim(),
+        'raised_on_representative': keptRepresentative,
+        'date_wanted': _proposalDateText(proposal.dateWanted),
+        'answer_date_wanted': '',
+        'date_developed_deployed': _proposalDateText(proposal.dateDeveloped),
+        'answer_date_developed': '',
+        'agreed_date': _proposalDateText(agreed),
+        'raised_by_record': _proposalRaisedByStage(proposal.raisedByRecord),
+        'raised_on_record': _proposalRaisedOnStage(proposal.raisedOnRecord),
+        'updated_at': HkTime.timestampForDb(),
+      }).eq('id', proposal.id);
+      await PostgrestClient.instance
+          .from('proposal_member')
+          .delete()
+          .eq('proposal_id', proposal.id);
+      for (final staffId in raisedBy) {
+        await PostgrestClient.instance.from('proposal_member').insert({
+          'id': const Uuid().v4(),
+          'proposal_id': proposal.id,
+          'side': 'raised_by',
+          'staff_id': staffId,
+        });
+      }
+      for (final staffId in raisedOn) {
+        await PostgrestClient.instance.from('proposal_member').insert({
+          'id': const Uuid().v4(),
+          'proposal_id': proposal.id,
+          'side': 'raised_on',
+          'staff_id': staffId,
+        });
+      }
+      final keptMeetingIds = <String>{};
+      for (final meeting in meetings) {
+        final combined = proposalCombinedAgreement(
+          meeting.raisedByAgreement,
+          meeting.raisedOnAgreement,
+        );
+        final meetingId = meeting.id.startsWith('local-')
+            ? const Uuid().v4()
+            : meeting.id;
+        keptMeetingIds.add(meetingId);
+        if (meeting.id.startsWith('local-')) {
+          await PostgrestClient.instance.from('proposal_meeting').insert({
+            'id': meetingId,
+            'proposal_id': proposal.id,
+            'meeting_date': _proposalDateText(meeting.meetingDate),
+            'summary': meeting.summary.trim(),
+            'raised_by_agreement': meeting.raisedByAgreement,
+            'raised_on_agreement': meeting.raisedOnAgreement,
+            'combined_agreement': combined,
+            'created_by': meeting.createdBy,
+            'created_at': HkTime.timestampForDb(),
+          });
+        } else {
+          await PostgrestClient.instance.from('proposal_meeting').update({
+            'meeting_date': _proposalDateText(meeting.meetingDate),
+            'summary': meeting.summary.trim(),
+            'raised_by_agreement': meeting.raisedByAgreement,
+            'raised_on_agreement': meeting.raisedOnAgreement,
+            'combined_agreement': combined,
+          }).eq('id', meetingId);
+          await PostgrestClient.instance
+              .from('proposal_meeting_action')
+              .delete()
+              .eq('meeting_id', meetingId);
+        }
+        for (var i = 0; i < meeting.actions.length; i++) {
+          final body = meeting.actions[i].trim();
+          if (body.isEmpty) continue;
+          await PostgrestClient.instance.from('proposal_meeting_action').insert({
+            'id': const Uuid().v4(),
+            'meeting_id': meetingId,
+            'body': body,
+            'sort_order': i,
+          });
+        }
+      }
+      await _deleteProposalChildrenNotKept(
+        table: 'proposal_meeting',
+        parentColumn: 'proposal_id',
+        parentId: proposal.id,
+        keepIds: keptMeetingIds,
+      );
+      final keptSolutionIds = <String>{};
+      for (var i = 0; i < solutions.length; i++) {
+        final solution = solutions[i];
+        final solutionId = solution.id.startsWith('local-')
+            ? const Uuid().v4()
+            : solution.id;
+        keptSolutionIds.add(solutionId);
+        if (solution.id.startsWith('local-')) {
+          await PostgrestClient.instance.from('proposal_solution').insert({
+            'id': solutionId,
+            'proposal_id': proposal.id,
+            'plan': solution.plan.trim(),
+            'solution_record': _proposalSolutionRecord(solution.record),
+            'solution_date': null,
+            'sort_order': i,
+          });
+        } else {
+          await PostgrestClient.instance.from('proposal_solution').update({
+            'plan': solution.plan.trim(),
+            'solution_record': _proposalSolutionRecord(solution.record),
+            'solution_date': null,
+            'sort_order': i,
+          }).eq('id', solutionId);
+          await PostgrestClient.instance
+              .from('proposal_solution_link')
+              .delete()
+              .eq('solution_id', solutionId);
+        }
+        for (final link in solution.links) {
+          await PostgrestClient.instance.from('proposal_solution_link').insert({
+            'id': const Uuid().v4(),
+            'solution_id': solutionId,
+            'task_id': link.subtaskId == null ? link.taskId : null,
+            'subtask_id': link.subtaskId,
+            'label': link.label,
+          });
+        }
+      }
+      await _deleteProposalChildrenNotKept(
+        table: 'proposal_solution',
+        parentColumn: 'proposal_id',
+        parentId: proposal.id,
+        keepIds: keptSolutionIds,
+      );
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  static Future<void> _deleteProposalChildrenNotKept({
+    required String table,
+    required String parentColumn,
+    required String parentId,
+    required Set<String> keepIds,
+  }) async {
+    final rows = await PostgrestClient.instance
+        .from(table)
+        .select('id')
+        .eq(parentColumn, parentId);
+    for (final raw in (rows as List)) {
+      final id = Map<String, dynamic>.from(raw as Map)['id']?.toString() ?? '';
+      if (id.isEmpty || keepIds.contains(id)) continue;
+      await PostgrestClient.instance.from(table).delete().eq('id', id);
+    }
+  }
+
+  static Future<String?> claimProposalRaisedOnRepresentative({
+    required String proposalId,
+    required String staffId,
+  }) async {
+    if (!_enabled) return 'Database not configured';
+    try {
+      await PostgrestClient.instance.from('proposal').update({
+        'raised_on_representative': staffId,
+        'updated_at': HkTime.timestampForDb(),
+      }).eq('id', proposalId);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  static Future<String?> addProposalComment({
+    required String proposalId,
+    required String body,
+    required String staffId,
+  }) async {
+    if (!_enabled) return 'Database not configured';
+    final text = body.trim();
+    if (text.isEmpty) return 'Comment is required.';
+    try {
+      await PostgrestClient.instance.from('proposal_comment').insert({
+        'id': const Uuid().v4(),
+        'proposal_id': proposalId,
+        'body': text,
+        'created_by': staffId,
+        'created_at': HkTime.timestampForDb(),
+      });
+      await PostgrestClient.instance.from('proposal').update({
+        'updated_at': HkTime.timestampForDb(),
+      }).eq('id', proposalId);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  static Future<String?> addProposalMeeting({
+    required String proposalId,
+    required DateTime meetingDate,
+    required List<String> actions,
+    required String staffId,
+  }) async {
+    if (!_enabled) return 'Database not configured';
+    final lines = actions.map((line) => line.trim()).where((line) => line.isNotEmpty);
+    if (lines.isEmpty) return 'Add at least one action item.';
+    try {
+      final meetingId = const Uuid().v4();
+      await PostgrestClient.instance.from('proposal_meeting').insert({
+        'id': meetingId,
+        'proposal_id': proposalId,
+        'meeting_date': _proposalDateText(meetingDate),
+        'created_by': staffId,
+        'created_at': HkTime.timestampForDb(),
+      });
+      var order = 0;
+      for (final line in lines) {
+        await PostgrestClient.instance.from('proposal_meeting_action').insert({
+          'id': const Uuid().v4(),
+          'meeting_id': meetingId,
+          'body': line,
+          'sort_order': order,
+        });
+        order++;
+      }
+      await PostgrestClient.instance.from('proposal').update({
+        'updated_at': HkTime.timestampForDb(),
+      }).eq('id', proposalId);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  static Future<String?> addProposalSolution({
+    required String proposalId,
+    required int sortOrder,
+  }) async {
+    if (!_enabled) return 'Database not configured';
+    try {
+      await PostgrestClient.instance.from('proposal_solution').insert({
+        'id': const Uuid().v4(),
+        'proposal_id': proposalId,
+        'plan': '',
+        'solution_record': 'Drafted',
+        'sort_order': sortOrder,
+      });
+      await PostgrestClient.instance.from('proposal').update({
+        'updated_at': HkTime.timestampForDb(),
+      }).eq('id', proposalId);
       return null;
     } catch (e) {
       return e.toString();

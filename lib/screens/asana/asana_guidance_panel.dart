@@ -32,6 +32,10 @@ class _AsanaGuidancePanelState extends State<AsanaGuidancePanel> {
   final _kRecurring = GlobalKey();
   final _kMilestones = GlobalKey();
   final _kViews = GlobalKey();
+  final _kProposal = GlobalKey();
+  final _kProposalSides = GlobalKey();
+  final _kProposalDates = GlobalKey();
+  final _kProposalWork = GlobalKey();
   final _kMap = GlobalKey();
   final _kCheck = GlobalKey();
   final _kMove = GlobalKey();
@@ -143,6 +147,10 @@ class _AsanaGuidancePanelState extends State<AsanaGuidancePanel> {
                           ('Status', _kStatus),
                           ('Commence', _kCommence),
                           ('Complexity', _kComplexity),
+                          ('Proposal', _kProposal),
+                          ('Proposal: raised-by and raised-on parties', _kProposalSides),
+                          ('Proposal: dates and stages', _kProposalDates),
+                          ('Proposal: meetings and solutions', _kProposalWork),
                         ],
                         onJump: _jumpTo,
                       ),
@@ -228,7 +236,7 @@ class _AsanaGuidancePanelState extends State<AsanaGuidancePanel> {
                         palette: palette,
                         title: 'Views',
                         body:
-                            'The left panel opens each view. Work is a heading, not a page. Tasks and All Works sit under it. List and Map both run from the project down to the sub-task. The notes beside the panel say what each view is for.',
+                            'The left panel opens each view. Work is a heading, not a page. Tasks and All Works sit under it. List and Map both run from the project down to the sub-task. Proposal sits between Map and Discussion. The notes beside the panel say what each view is for. Proposal, at the end of this page, shows how to keep a record of an idea.',
                         figure: _ViewsFigure(palette: palette),
                       ),
                       const SizedBox(height: 16),
@@ -358,6 +366,42 @@ class _AsanaGuidancePanelState extends State<AsanaGuidancePanel> {
                           ],
                         ),
                       ),
+                      const SizedBox(height: 16),
+                      _section(
+                        key: _kProposal,
+                        palette: palette,
+                        title: 'Proposal',
+                        body:
+                            'People discuss an idea. Do not let that idea end when the conversation is finished. Record it, turn it into actions, and finally make an outcome. Proposal view is made for this purpose.\n\nA proposal is a record of a request. It is not a task, and it is not a backlog. The raised-by party writes what is being asked. The raised-on party writes how that request becomes work. Neither party has to satisfy the other.\n\nOpen Proposal in the left panel. The list shows the name, both representatives, the agreed delivery date, both stages, and the counts of tasks and agreed actions. Filters on the left choose a representative\'s team or name, then a stage. Open a row to see the slide. The plus starts a new proposal. The creator sets the name, the request, Raised by, and Raised on. The raised-by representative can change Raised by and Raised on. The raised-on representative can change Raised on only. Raised on must include at least one person, and that list cannot be left empty.\n\nYou see a proposal when you are on either list, when someone on either list is in your subordinate list, or when your office is the boss office of their office. A super admin sees every proposal.',
+                        figure: const _ProposalRecordFigure(),
+                      ),
+                      const SizedBox(height: 16),
+                      _section(
+                        key: _kProposalSides,
+                        palette: palette,
+                        title: 'Proposal: raised-by and raised-on parties',
+                        body:
+                            'These are the raised-by party and the raised-on party on a proposal. The raised-by representative is the creator. In this example Ken LEE creates Alumni newsletter, so Ken is the raised-by representative and stays on the raised-by party. Calvin LEE, Ken WONG, and Wai-kay PANG are the other people on that party. Ken cannot also be on the raised-on party.\n\nThe raised-on party starts as a list. Icarus MAN presses Become representative and becomes the raised-on representative at once. James JIANG, Martin MA, and Lunan CHOW are the other people on that party. Only that representative writes solutions, sets Proposal to solve by and the raised-on stage, and can change the Raised on list. The raised-by representative can change Raised by and Raised on. The raised-on representative does not change Raised by. The Raised on list cannot be left empty. Both representatives can add or remove a meeting. Anyone on either party can add a comment, a file, or a link.',
+                        figure: const _ProposalSidesFigure(),
+                      ),
+                      const SizedBox(height: 16),
+                      _section(
+                        key: _kProposalDates,
+                        palette: palette,
+                        title: 'Proposal: dates and stages',
+                        body:
+                            'These are the dates and stages on a proposal. Request to solve by is the day the raised-by party wants the work solved on or before. Proposal to solve by is the day the raised-on party proposes. Agreed delivery date fills only when those two dates are the same day. Nov 26 and Nov 28 leave it empty. Nov 26 and Nov 26 fill it with Nov 26, 2026. On the proposal list, a past agreed date shows Overdue, and today shows Due today.\n\nThe raised-by party and the raised-on party each keep their own stage. Changing one does not change the other. Raised-by stage is Requested, Resting, Withdrawn, or Closed. Raised-on stage is Received, Studying, Can take up, Working on it, Cannot take up, or Completed. Closed and Completed use the same green as a completed task. Can take up uses violet.',
+                        figure: const _ProposalDatesFigure(),
+                      ),
+                      const SizedBox(height: 16),
+                      _section(
+                        key: _kProposalWork,
+                        palette: palette,
+                        title: 'Proposal: meetings and solutions',
+                        body:
+                            'These are the meetings and solutions on a proposal. One proposal can hold more than one meeting and more than one solution. One meeting can hold more than one action item. Each solution can point at more than one task or sub-task. The drawing shows that shape. The cards below are the same example, filled in.\n\nAfter the request is written, the raised-by party and the raised-on party can meet. The cards are Meeting 1, Meeting 2, and so on, oldest first. Each card has a date, discussion items, action items, and an agreement from each party. Combined agreement is Agreed only when both parties are Agreed. If either party is Not agreed, the combined answer is Not agreed. Changing the discussion items or the action items clears both agreements.\n\nA solution on the proposal is the raised-on party reducing the request to work: a plan, and the tasks and sub-tasks that carry it. The example has two solutions. Solution 1 points at Draft the November issue and two sub-tasks under it, and its status is Completed. Solution 2 points at Send the November issue, and its status is Incomplete. Expected completion is the latest due date among the items on that solution. Status is Incomplete while any linked item is incomplete, and Completed when every remaining item is Completed. A paused or deleted task or sub-task cannot be added. Linking does not complete the task, and completing the task does not close the proposal.',
+                        figure: _ProposalWorkFigure(palette: palette),
+                      ),
                     ],
                   ),
                 ),
@@ -447,33 +491,63 @@ class _GuideJumpBarState extends State<_GuideJumpBar> {
           arrow(Icons.chevron_left, -1),
           const SizedBox(width: 8),
           Expanded(
-            child: ScrollConfiguration(
-              behavior: ScrollConfiguration.of(
-                context,
-              ).copyWith(scrollbars: false),
-              child: SingleChildScrollView(
-                controller: _controller,
-                scrollDirection: Axis.horizontal,
-                clipBehavior: Clip.hardEdge,
-                child: Row(
-                  children: [
-                    for (var i = 0; i < widget.items.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      OutlinedButton(
-                        onPressed: () => widget.onJump(widget.items[i].$2),
-                        style: chipStyle,
-                        child: Text(
-                          widget.items[i].$1,
-                          style: asanaTextStyle(
-                            Theme.of(context).textTheme.labelLarge,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: kAsanaTextPrimary,
+            child: Listener(
+              onPointerSignal: (event) {
+                if (event is! PointerScrollEvent || !_controller.hasClients) {
+                  return;
+                }
+                final position = _controller.position;
+                if (position.maxScrollExtent <= 0) return;
+                final delta = event.scrollDelta.dx.abs() >
+                        event.scrollDelta.dy.abs()
+                    ? event.scrollDelta.dx
+                    : event.scrollDelta.dy;
+                if (delta == 0) return;
+                GestureBinding.instance.pointerSignalResolver.register(
+                  event,
+                  (_) {
+                    final next = (_controller.offset + delta).clamp(
+                      0.0,
+                      position.maxScrollExtent,
+                    );
+                    _controller.jumpTo(next);
+                  },
+                );
+              },
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(
+                  scrollbars: false,
+                  dragDevices: const {
+                    PointerDeviceKind.touch,
+                    PointerDeviceKind.mouse,
+                    PointerDeviceKind.trackpad,
+                    PointerDeviceKind.stylus,
+                  },
+                ),
+                child: SingleChildScrollView(
+                  controller: _controller,
+                  scrollDirection: Axis.horizontal,
+                  clipBehavior: Clip.hardEdge,
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < widget.items.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: () => widget.onJump(widget.items[i].$2),
+                          style: chipStyle,
+                          child: Text(
+                            widget.items[i].$1,
+                            style: asanaTextStyle(
+                              Theme.of(context).textTheme.labelLarge,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: kAsanaTextPrimary,
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -2065,6 +2139,7 @@ class _GuideSidebar extends StatelessWidget {
       ('All Works', false, true, false),
       ('List', false, false, true),
       ('Map', false, false, false),
+      ('Proposal', false, false, false),
       ('Discussion', false, false, false),
       ('Guidance', false, false, false),
     ];
@@ -2138,6 +2213,10 @@ class _GuideViewTitles extends StatelessWidget {
       (
         'Map',
         'The same whole structure, from the project down to the sub-task, drawn as a tree.',
+      ),
+      (
+        'Proposal',
+        'A request kept between the raised-by party and the raised-on party. The sections below show the record, the two parties, the dates and stages, and the meetings and solutions.',
       ),
     ];
     final name = asanaTextStyle(
@@ -3031,6 +3110,637 @@ class _CloneExamples extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ProposalRecordFigure extends StatelessWidget {
+  const _ProposalRecordFigure();
+
+  @override
+  Widget build(BuildContext context) {
+    return const _ProposalSheet(
+      title: 'Alumni newsletter',
+      children: [
+        _ProposalLine(
+          label: 'Request',
+          value: 'Send the monthly alumni newsletter without assembling it by hand.',
+        ),
+        _ProposalLine(label: 'Raised-by rep', value: 'Ken LEE'),
+        _ProposalLine(label: 'Raised-on rep', value: 'Icarus MAN'),
+        _ProposalLine(
+          label: 'Agreed delivery date',
+          value: 'Nov 26, 2026',
+        ),
+        _ProposalLine(
+          label: 'Raised-by stage',
+          chip: 'Requested',
+        ),
+        _ProposalLine(
+          label: 'Raised-on stage',
+          chip: 'Working on it',
+        ),
+      ],
+    );
+  }
+}
+
+class _ProposalSidesFigure extends StatelessWidget {
+  const _ProposalSidesFigure();
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 560;
+        final raisedBy = _ProposalSheet(
+          title: 'Raised-by party',
+          fillHeight: wide,
+          children: const [
+            _ProposalLine(label: 'Representative', value: 'Ken LEE'),
+            _ProposalLine(
+              label: 'Other people',
+              value: 'Calvin LEE\nKen WONG\nWai-kay PANG',
+            ),
+          ],
+        );
+        final raisedOn = _ProposalSheet(
+          title: 'Raised-on party',
+          fillHeight: wide,
+          children: const [
+            _ProposalLine(label: 'Representative', value: 'Icarus MAN'),
+            _ProposalLine(
+              label: 'Other people',
+              value: 'James JIANG\nMartin MA\nLunan CHOW',
+            ),
+          ],
+        );
+        if (!wide) {
+          return Column(
+            children: [
+              raisedBy,
+              const SizedBox(height: 12),
+              raisedOn,
+            ],
+          );
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: raisedBy),
+              const SizedBox(width: 12),
+              Expanded(child: raisedOn),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ProposalDatesFigure extends StatelessWidget {
+  const _ProposalDatesFigure();
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 560;
+        final sameDay = _ProposalSheet(
+          title: 'Proposal, same day',
+          fillHeight: wide,
+          children: const [
+            _ProposalLine(label: 'Request to solve by', value: 'Nov 26, 2026'),
+            _ProposalLine(label: 'Proposal to solve by', value: 'Nov 26, 2026'),
+            _ProposalLine(label: 'Agreed delivery date', value: 'Nov 26, 2026'),
+          ],
+        );
+        final differentDay = _ProposalSheet(
+          title: 'Proposal, different days',
+          fillHeight: wide,
+          children: const [
+            _ProposalLine(label: 'Request to solve by', value: 'Nov 26, 2026'),
+            _ProposalLine(label: 'Proposal to solve by', value: 'Nov 28, 2026'),
+            _ProposalLine(label: 'Agreed delivery date', value: '—'),
+          ],
+        );
+        final raisedByStages = _ProposalSheet(
+          title: 'Raised-by stage',
+          fillHeight: wide,
+          children: const [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                AsanaProposalValueChip(label: 'Requested'),
+                AsanaProposalValueChip(label: 'Resting'),
+                AsanaProposalValueChip(label: 'Withdrawn'),
+                AsanaProposalValueChip(label: 'Closed'),
+              ],
+            ),
+          ],
+        );
+        final raisedOnStages = _ProposalSheet(
+          title: 'Raised-on stage',
+          fillHeight: wide,
+          children: const [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                AsanaProposalValueChip(label: 'Received'),
+                AsanaProposalValueChip(label: 'Studying'),
+                AsanaProposalValueChip(label: 'Can take up'),
+                AsanaProposalValueChip(label: 'Working on it'),
+                AsanaProposalValueChip(label: 'Cannot take up'),
+                AsanaProposalValueChip(label: 'Completed'),
+              ],
+            ),
+          ],
+        );
+        final dates = wide
+            ? IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: sameDay),
+                    const SizedBox(width: 12),
+                    Expanded(child: differentDay),
+                  ],
+                ),
+              )
+            : Column(
+                children: [
+                  sameDay,
+                  const SizedBox(height: 12),
+                  differentDay,
+                ],
+              );
+        final stages = wide
+            ? IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: raisedByStages),
+                    const SizedBox(width: 12),
+                    Expanded(child: raisedOnStages),
+                  ],
+                ),
+              )
+            : Column(
+                children: [
+                  raisedByStages,
+                  const SizedBox(height: 12),
+                  raisedOnStages,
+                ],
+              );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            dates,
+            const SizedBox(height: 12),
+            stages,
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ProposalWorkFigure extends StatelessWidget {
+  const _ProposalWorkFigure({required this.palette});
+
+  final AsanaLandingPalette palette;
+
+  Widget _linkTree(Widget parent, List<Widget> children) {
+    return _GuideElbowBox(
+      horizontal: true,
+      color: _guideConnectorColor(palette),
+      parent: parent,
+      children: children,
+    );
+  }
+
+  Widget _association() {
+    Widget node(String kind, String name) =>
+        _ProposalAssocNode(kind: kind, name: name);
+    return _linkTree(
+      node('Proposal', 'Alumni newsletter'),
+      [
+        _linkTree(
+          node('Meeting', 'Meeting 1'),
+          [
+            node('Action', 'Draft the first issue'),
+            node('Action', 'List alumni events'),
+            node('Action', 'Check giving figures'),
+          ],
+        ),
+        _linkTree(
+          node('Meeting', 'Meeting 2'),
+          [
+            node('Action', 'Check the mailing list'),
+            node('Action', 'Proofread the draft'),
+            node('Action', 'Confirm the send date'),
+          ],
+        ),
+        _linkTree(
+          node('Solution', 'Solution 1'),
+          [
+            node('Task', 'Draft the November issue'),
+            node('Sub-task', 'Collect alumni event dates'),
+            node('Sub-task', 'Write the giving-news note'),
+          ],
+        ),
+        _linkTree(
+          node('Solution', 'Solution 2'),
+          [
+            node('Task', 'Send the November issue'),
+            node('Sub-task', 'Proofread the draft'),
+            node('Sub-task', 'Confirm the mailing list'),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _pair(bool wide, Widget left, Widget right) {
+    if (!wide) {
+      return Column(
+        children: [
+          left,
+          const SizedBox(height: 12),
+          right,
+        ],
+      );
+    }
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: left),
+          const SizedBox(width: 12),
+          Expanded(child: right),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 560;
+        const meetingLeft = <Widget>[
+          _ProposalLine(label: 'Meeting date', value: 'Nov 20, 2026'),
+          _ProposalLine(
+            label: 'Discussed',
+            value: 'The newsletter should cover alumni events and giving news.',
+          ),
+          _ProposalLine(
+            label: 'Action item 1',
+            value: 'Icarus MAN drafts the first automated issue.',
+          ),
+          _ProposalLine(
+            label: 'Action item 2',
+            value: 'Calvin LEE lists the alumni events.',
+          ),
+          _ProposalLine(
+            label: 'Action item 3',
+            value: 'Ken WONG checks the giving figures.',
+          ),
+          _ProposalLine(label: 'Raised-by agreement', chip: 'Agreed'),
+          _ProposalLine(label: 'Raised-on agreement', chip: 'Agreed'),
+          _ProposalLine(label: 'Combined agreement', chip: 'Agreed'),
+        ];
+        const meetingRight = <Widget>[
+          _ProposalLine(label: 'Meeting date', value: 'Nov 24, 2026'),
+          _ProposalLine(
+            label: 'Discussed',
+            value: 'Who sends the finished issue, and when the list is final.',
+          ),
+          _ProposalLine(
+            label: 'Action item 1',
+            value: 'Wai-kay PANG checks the mailing list.',
+          ),
+          _ProposalLine(
+            label: 'Action item 2',
+            value: 'James JIANG proofreads the draft.',
+          ),
+          _ProposalLine(
+            label: 'Action item 3',
+            value: 'Lunan CHOW confirms the send date.',
+          ),
+          _ProposalLine(label: 'Raised-by agreement', chip: 'Agreed'),
+          _ProposalLine(label: 'Raised-on agreement', chip: 'Not answered'),
+          _ProposalLine(label: 'Combined agreement', chip: 'Not answered'),
+        ];
+        final meetings = wide
+            ? _AlignedProposalPair(
+                leftTitle: 'Proposal meeting 1',
+                rightTitle: 'Proposal meeting 2',
+                leftChildren: meetingLeft,
+                rightChildren: meetingRight,
+              )
+            : _pair(
+                false,
+                const _ProposalSheet(
+                  title: 'Proposal meeting 1',
+                  children: meetingLeft,
+                ),
+                const _ProposalSheet(
+                  title: 'Proposal meeting 2',
+                  children: meetingRight,
+                ),
+              );
+        final solution1 = _ProposalSheet(
+          title: 'Proposal solution 1',
+          fillHeight: wide,
+          children: const [
+            _ProposalLine(
+              label: 'Plan',
+              value: 'Use the November mailing task already on the list.',
+            ),
+            _ProposalLine(
+              label: 'Tasks and sub-tasks',
+              value:
+                  'Task: Draft the November issue\nSub-task: Collect alumni event dates\nSub-task: Write the giving-news note',
+            ),
+            _ProposalLine(label: 'Expected completion', value: 'Nov 26, 2026'),
+            _ProposalLine(label: 'Status', chip: 'Completed'),
+          ],
+        );
+        final solution2 = _ProposalSheet(
+          title: 'Proposal solution 2',
+          fillHeight: wide,
+          children: const [
+            _ProposalLine(
+              label: 'Plan',
+              value: 'Send the finished issue once the draft is complete.',
+            ),
+            _ProposalLine(
+              label: 'Tasks and sub-tasks',
+              value:
+                  'Task: Send the November issue\nSub-task: Proofread the draft\nSub-task: Confirm the mailing list',
+            ),
+            _ProposalLine(label: 'Expected completion', value: 'Nov 28, 2026'),
+            _ProposalLine(label: 'Status', chip: 'Incomplete'),
+          ],
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _GuideHScroll(child: _association()),
+            const SizedBox(height: 16),
+            meetings,
+            const SizedBox(height: 12),
+            _pair(wide, solution1, solution2),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ProposalAssocNode extends StatelessWidget {
+  const _ProposalAssocNode({required this.kind, required this.name});
+
+  final String kind;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color bg, Color fg) = switch (kind) {
+      'Proposal' => (const Color(0xFFE8EEF7), const Color(0xFF1E3A5F)),
+      'Meeting' => (const Color(0xFFFFF3E0), const Color(0xFFE65100)),
+      'Action' => (const Color(0xFFE0F2F1), const Color(0xFF00695C)),
+      'Solution' => (const Color(0xFFF3E8FF), const Color(0xFF6B21A8)),
+      'Task' => (const Color(0xFFE3F2FD), const Color(0xFF1565C0)),
+      _ => (const Color(0xFFF5F5F5), const Color(0xFF455A64)),
+    };
+    return SizedBox(
+      width: 176,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: fg.withValues(alpha: 0.35)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          child: Column(
+            children: [
+              Text(
+                kind,
+                textAlign: TextAlign.center,
+                style: asanaTextStyle(
+                  Theme.of(context).textTheme.labelSmall,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: fg,
+                  height: 1.2,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                name,
+                textAlign: TextAlign.center,
+                style: asanaTextStyle(
+                  Theme.of(context).textTheme.labelLarge,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                  height: 1.25,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Two proposal cards whose matching fields start on the same row.
+class _AlignedProposalPair extends StatelessWidget {
+  const _AlignedProposalPair({
+    required this.leftTitle,
+    required this.rightTitle,
+    required this.leftChildren,
+    required this.rightChildren,
+  });
+
+  final String leftTitle;
+  final String rightTitle;
+  final List<Widget> leftChildren;
+  final List<Widget> rightChildren;
+
+  Widget _band(
+    Widget left,
+    Widget right, {
+    required bool first,
+    required bool last,
+  }) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: _slice(left, first: first, last: last)),
+          const SizedBox(width: 12),
+          Expanded(child: _slice(right, first: first, last: last)),
+        ],
+      ),
+    );
+  }
+
+  Widget _slice(Widget child, {required bool first, required bool last}) {
+    const color = Color(0xFFB0BEC5);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(
+          top: first ? const Radius.circular(8) : Radius.zero,
+          bottom: last ? const Radius.circular(8) : Radius.zero,
+        ),
+        border: Border(
+          left: const BorderSide(color: color),
+          right: const BorderSide(color: color),
+          top: first ? const BorderSide(color: color) : BorderSide.none,
+          bottom: last ? const BorderSide(color: color) : BorderSide.none,
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          12,
+          first ? 10 : 0,
+          12,
+          first || last ? 8 : 0,
+        ),
+        child: Align(alignment: Alignment.topLeft, child: child),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final titleStyle = asanaTextStyle(
+      Theme.of(context).textTheme.titleSmall,
+      fontSize: 14,
+      fontWeight: FontWeight.w700,
+      color: kAsanaTextPrimary,
+    );
+    final count = leftChildren.length < rightChildren.length
+        ? leftChildren.length
+        : rightChildren.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _band(
+          Text(leftTitle, style: titleStyle),
+          Text(rightTitle, style: titleStyle),
+          first: true,
+          last: false,
+        ),
+        for (var i = 0; i < count; i++)
+          _band(
+            leftChildren[i],
+            rightChildren[i],
+            first: false,
+            last: i == count - 1,
+          ),
+      ],
+    );
+  }
+}
+
+class _ProposalSheet extends StatelessWidget {
+  const _ProposalSheet({
+    required this.title,
+    required this.children,
+    this.fillHeight = false,
+  });
+
+  final String title;
+  final List<Widget> children;
+
+  /// The parent row stretches this card to the taller card beside it.
+  final bool fillHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(12, 10, 12, fillHeight ? 8 : 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFB0BEC5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            title,
+            style: asanaTextStyle(
+              Theme.of(context).textTheme.titleSmall,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: kAsanaTextPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...children,
+        ],
+      ),
+    );
+  }
+}
+
+class _ProposalLine extends StatelessWidget {
+  const _ProposalLine({
+    required this.label,
+    this.value,
+    this.chip,
+  });
+
+  final String label;
+  final String? value;
+  final String? chip;
+
+  @override
+  Widget build(BuildContext context) {
+    final labelStyle = asanaTextStyle(
+      Theme.of(context).textTheme.bodySmall,
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      color: kAsanaTextSecondary,
+      height: 1.3,
+    );
+    final valueStyle = asanaTextStyle(
+      Theme.of(context).textTheme.bodyMedium,
+      fontSize: 13,
+      fontWeight: FontWeight.w500,
+      color: kAsanaTextPrimary,
+      height: 1.35,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 132, child: Text(label, style: labelStyle)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: chip == null
+                ? Text(value ?? '', style: valueStyle)
+                : Align(
+                    alignment: Alignment.centerLeft,
+                    child: AsanaProposalValueChip(label: chip!, fontSize: 12),
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -140,12 +140,17 @@ class _AsanaSubprojectDetailPanelState
   List<StaffForAssignment> _pickerStaff = [];
   final Set<String> _assigneeIds = {};
   final Set<String> _picAssigneeIds = {};
+
+  /// Null until the creator popup changes the signed-in person.
+  Set<String>? _onBehalfCreatorIds;
+  bool _creatorInactive = false;
   final ValueNotifier<AsanaAssigneePickerSnapshot> _assigneeSnapshot =
       ValueNotifier(const AsanaAssigneePickerSnapshot(loading: true));
   final ValueNotifier<AsanaAssigneePickerSnapshot> _picSnapshot = ValueNotifier(
     const AsanaAssigneePickerSnapshot(loading: true),
   );
   final LayerLink _assigneeAnchorLink = LayerLink();
+  final LayerLink _creatorAnchorLink = LayerLink();
   final LayerLink _picAnchorLink = LayerLink();
   final LayerLink _statusAnchorLink = LayerLink();
   final LayerLink _attachmentAddAnchorLink = LayerLink();
@@ -162,6 +167,8 @@ class _AsanaSubprojectDetailPanelState
   }
 
   Future<void> _bootstrap() async {
+    await context.read<AppState>().refreshDirectorOrAbove();
+    if (!mounted) return;
     final lk = context.read<AppState>().userStaffAppId?.trim();
     if (lk != null && lk.isNotEmpty) {
       _myStaffUuid = await DatabaseService.staffRowIdForAssigneeKey(lk);
@@ -247,6 +254,7 @@ class _AsanaSubprojectDetailPanelState
       await _loadDescriptionInlineImages();
       await _loadComments();
       await _loadSubprojectTasks();
+      await _loadInactiveCreator();
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -463,6 +471,119 @@ class _AsanaSubprojectDetailPanelState
       if (id.isNotEmpty) ids.add(id);
     }
     return ids.toList();
+  }
+
+  Set<String> _creatorIds(AppState state) {
+    if (!state.directorOrAbove || _onBehalfCreatorIds == null) {
+      final self = state.userStaffAppId?.trim();
+      if (self == null || self.isEmpty) return {};
+      return {self};
+    }
+    return _onBehalfCreatorIds!;
+  }
+
+  List<({String id, String name})> _creatorRows(AppState state) {
+    final ids = _creatorIds(state);
+    if (ids.isEmpty) return const [];
+    final id = asanaOneCreatorId(
+          picked: ids,
+          current: const {},
+          fallback: state.userStaffAppId,
+        ) ??
+        ids.first;
+    return [(id: id, name: _labelForAssigneeId(id, state))];
+  }
+
+  Future<void> _pickCreator(BuildContext anchorContext) async {
+    if (!_canOpenAnchoredPicker || _saving) return;
+    if (_assigneePickerLoading || !_assigneeSnapshot.value.hasData) {
+      await _loadAssigneePicker();
+    }
+    if (!mounted || !_assigneeSnapshot.value.hasData) {
+      await _showInfo(
+        'Could not load teammates',
+        _assigneePickerError ?? 'Please try again in a moment.',
+      );
+      return;
+    }
+    final state = context.read<AppState>();
+    final creatorId = asanaOneCreatorId(
+      picked: _creatorIds(state),
+      current: const {},
+      fallback: state.userStaffAppId,
+    );
+    await showAsanaAssigneePicker(
+      anchorLink: _creatorAnchorLink,
+      anchorContext: anchorContext,
+      snapshot: _assigneeSnapshot,
+      selectedIds: {if (creatorId != null) creatorId},
+      singleSelect: true,
+      whenClosed: _blockAnchoredPickerReopen,
+      onSelectionChanged: (s) {
+        if (!mounted) return;
+        final next = asanaOneCreatorId(
+          picked: s,
+          current: _creatorIds(state),
+          fallback: state.userStaffAppId,
+        );
+        if (next == null) return;
+        setState(() => _onBehalfCreatorIds = {next});
+      },
+    );
+    if (!mounted || _createMode || !_creatorInactive) return;
+    await _commitInactiveCreator(state);
+  }
+
+  Future<void> _loadInactiveCreator() async {
+    final state = context.read<AppState>();
+    if (_createMode || state.adminViewMode || !state.directorOrAbove) {
+      if (mounted) setState(() => _creatorInactive = false);
+      return;
+    }
+    final row = _row;
+    if (row == null) {
+      if (mounted) setState(() => _creatorInactive = false);
+      return;
+    }
+    final key = row.createByStaffUuid;
+    final inactive = await DatabaseService.staffRecordIsInactive(key);
+    if (!mounted) return;
+    setState(() {
+      _creatorInactive = inactive;
+      if (inactive) {
+        final trimmed = key?.trim() ?? '';
+        if (trimmed.isNotEmpty) _onBehalfCreatorIds = {trimmed};
+      }
+    });
+  }
+
+  Future<void> _commitInactiveCreator(AppState state) async {
+    if (_createMode || !_creatorInactive || state.adminViewMode) return;
+    final id = widget.subprojectId?.trim() ?? '';
+    if (id.isEmpty) return;
+    final chosen = _creatorRows(state);
+    if (chosen.isEmpty) return;
+    final by = state.userStaffAppId?.trim() ?? '';
+    if (by.isEmpty) return;
+    final err = await DatabaseService.reassignInactiveCreator(
+      table: 'subproject',
+      rowId: id,
+      creatorStaffLookupKey: chosen.single.id,
+      reassignedByStaffLookupKey: by,
+    );
+    if (!mounted) return;
+    if (err != null) {
+      await _showInfo('Could not change creator', err);
+      await _loadInactiveCreator();
+      return;
+    }
+    final rows = await DatabaseService.fetchAllSubprojects();
+    if (!mounted) return;
+    state.applySubprojects(rows);
+    final row = state.subprojectById(id);
+    if (row != null) setState(() => _row = row);
+    widget.onChanged?.call();
+    await _loadInactiveCreator();
   }
 
   Future<void> _pickAssignees(BuildContext anchorContext) async {
@@ -1380,6 +1501,12 @@ class _AsanaSubprojectDetailPanelState
       );
       return false;
     }
+    if (_createMode &&
+        state.directorOrAbove &&
+        _creatorRows(state).isEmpty) {
+      await _showInfo('Creator required', 'Choose one creator.');
+      return false;
+    }
     return true;
   }
 
@@ -1405,7 +1532,10 @@ class _AsanaSubprojectDetailPanelState
         endDate: _endDate,
         assignees: slots,
         picStaffUuids: picUuids,
-        creatorStaffLookupKey: state.userStaffAppId,
+        creatorStaffLookupKey: state.directorOrAbove
+            ? _creatorRows(state).single.id
+            : state.userStaffAppId,
+        enteredByStaffLookupKey: state.userStaffAppId,
       );
       if (ins.error != null) {
         await _showInfo('Could not create sub-project', ins.error!);
@@ -2317,7 +2447,18 @@ PIC: ${pics.isEmpty ? '(none)' : pics}
                   ),
                 AsanaDetailTwoColumnRow(
                   label: 'Creator',
-                  child: AsanaDetailPlainValue(text: creatorLabel),
+                  child: !state.adminViewMode &&
+                          state.directorOrAbove &&
+                          (_createMode ? canEdit : _creatorInactive)
+                      ? AsanaAssigneeFieldValue(
+                          anchorLink: _creatorAnchorLink,
+                          assignees: _creatorRows(state),
+                          canEdit: !_saving,
+                          emptyPlaceholder: 'Select creator',
+                          showAddButtonWhenNotEmpty: false,
+                          onOpenPicker: _pickCreator,
+                        )
+                      : AsanaDetailPlainValue(text: creatorLabel),
                 ),
                 AsanaDetailTwoColumnRow(
                   label: 'Assignees',

@@ -30,6 +30,7 @@ import 'asana/asana_home_panel.dart';
 import 'asana/asana_map_panel.dart';
 import 'asana/asana_performance_panel.dart';
 import 'asana/asana_projects_panel.dart';
+import 'asana/asana_proposal_panel.dart';
 import 'asana/asana_staff_admin_panel.dart';
 import 'asana/asana_tasks_panel.dart';
 import 'asana/asana_theme.dart';
@@ -516,6 +517,7 @@ class _AsanaLandingScreenState extends State<AsanaLandingScreen> {
   static const List<String> _navItemsAfterWork = [
     'Projects',
     'Map',
+    'Proposal',
     'Discussion',
     'Guidance',
   ];
@@ -839,6 +841,18 @@ class _AsanaLandingScreenState extends State<AsanaLandingScreen> {
         viewMode: AsanaPerformanceViewMode.individual,
       );
     }
+    if (_selectedNav == 'Proposal') {
+      return AsanaProposalPanel(
+        palette: palette,
+        refreshToken: _detailRefreshToken,
+        onOpen: (id) => _openRootDetail(AsanaDetailSelection.proposal(id)),
+        onCreate: adminViewMode
+            ? null
+            : () => _openRootDetail(
+                const AsanaDetailSelection.createProposal(),
+              ),
+      );
+    }
     if (_selectedNav == 'Discussion') {
       return AsanaDiscussionPanel(
         palette: palette,
@@ -1008,6 +1022,20 @@ class _AsanaLandingScreenState extends State<AsanaLandingScreen> {
       }
     });
     _syncWebLocationToDetailStack();
+    unawaited(_refreshListsAfterDetailChange());
+  }
+
+  void _handleProposalCreated(String proposalId) {
+    setState(() {
+      _detailStack
+        ..clear()
+        ..add(AsanaDetailSelection.proposal(proposalId));
+    });
+    _syncWebLocationToDetailStack();
+    unawaited(_refreshListsAfterDetailChange());
+  }
+
+  void _handleProposalChanged() {
     unawaited(_refreshListsAfterDetailChange());
   }
 
@@ -1260,7 +1288,11 @@ class _AsanaLandingScreenState extends State<AsanaLandingScreen> {
   bool _pocNavAllowed(AppState state) =>
       state.superAdminToolsOpen && !state.adminDebugViewAsActive;
 
-  String _navButtonLabel(String id) => id == 'Projects' ? 'List' : id;
+  String _navButtonLabel(String id) {
+    if (id == 'Projects') return 'List';
+    if (id == 'POC') return 'Profile';
+    return id;
+  }
 
   Widget _sidebarNavTile(
     AsanaLandingPalette palette,
@@ -1696,6 +1728,10 @@ class _AsanaLandingScreenState extends State<AsanaLandingScreen> {
                                             onSubprojectCreated:
                                                 _handleSubprojectCreated,
                                             onTaskChanged: _handleTaskChanged,
+                                            onProposalCreated:
+                                                _handleProposalCreated,
+                                            onProposalChanged:
+                                                _handleProposalChanged,
                                             onTaskCreated: _handleTaskCreated,
                                             onDiscussionCreated:
                                                 _handleDiscussionCreated,

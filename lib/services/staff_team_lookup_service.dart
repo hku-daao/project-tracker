@@ -46,7 +46,9 @@ class StaffTeamLookupService {
     for (final candidate in _emailLookupCandidates(normalized)) {
       final row = await db
           .from('staff')
-          .select('id, app_id, team_id, email, name, active')
+          .select(
+            'id, app_id, team_id, email, name, active, director_or_above',
+          )
           .ilike('email', candidate)
           .limit(1)
           .maybeSingle();
@@ -57,7 +59,9 @@ class StaffTeamLookupService {
     if (local != null) {
       final prefixRows = await db
           .from('staff')
-          .select('id, app_id, team_id, email, name, active')
+          .select(
+            'id, app_id, team_id, email, name, active, director_or_above',
+          )
           .ilike('email', '$local@%')
           .limit(5);
       if (prefixRows is List && prefixRows.isNotEmpty) {
@@ -76,7 +80,9 @@ class StaffTeamLookupService {
     if (appGuess != null && appGuess.isNotEmpty) {
       return db
           .from('staff')
-          .select('id, app_id, team_id, email, name, active')
+          .select(
+            'id, app_id, team_id, email, name, active, director_or_above',
+          )
           .eq('app_id', appGuess)
           .limit(1)
           .maybeSingle();
@@ -118,6 +124,7 @@ class StaffTeamLookupService {
       final staffActive = staffRes['active'] is bool
           ? staffRes['active'] as bool
           : true;
+      final directorOrAbove = staffRes['director_or_above'] == true;
       final staffNameRaw = staffRes['name'] as String?;
       final staffName = staffNameRaw?.trim().isNotEmpty == true
           ? staffNameRaw!.trim()
@@ -145,6 +152,7 @@ class StaffTeamLookupService {
         teamName: teamName,
         staffEmailFromDb: staffEmailFromDb,
         staffActive: staffActive,
+        directorOrAbove: directorOrAbove,
       );
     } catch (e) {
       return StaffTeamLookupResult(

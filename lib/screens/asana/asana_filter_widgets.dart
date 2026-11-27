@@ -786,6 +786,61 @@ class _CompactCheckboxTile extends StatelessWidget {
   }
 }
 
+/// Keeps an anchored popup inside the window. If the bottom would be cut off,
+/// the popup moves up until it fits.
+class _AsanaPopupInViewDelegate extends SingleChildLayoutDelegate {
+  _AsanaPopupInViewDelegate({required this.anchor, required this.anchorSize});
+
+  final Offset anchor;
+  final Size anchorSize;
+
+  static const double _margin = 8;
+  static const double _gap = 4;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final maxWidth = constraints.maxWidth - _margin * 2;
+    final maxHeight = constraints.maxHeight - _margin * 2;
+    return BoxConstraints(
+      maxWidth: maxWidth < 0 ? 0 : maxWidth,
+      maxHeight: maxHeight < 0 ? 0 : maxHeight,
+    );
+  }
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    var left = anchor.dx;
+    if (left + childSize.width > size.width - _margin) {
+      left = size.width - _margin - childSize.width;
+    }
+    if (left < _margin) left = _margin;
+
+    var top = anchor.dy + anchorSize.height + _gap;
+    final bottomLimit = size.height - _margin;
+    if (top + childSize.height > bottomLimit) {
+      top = bottomLimit - childSize.height;
+    }
+    if (top < _margin) top = _margin;
+    return Offset(left, top);
+  }
+
+  @override
+  bool shouldRelayout(covariant _AsanaPopupInViewDelegate oldDelegate) {
+    return anchor != oldDelegate.anchor || anchorSize != oldDelegate.anchorSize;
+  }
+}
+
+Widget _asanaPopupOnScreen({
+  required Offset anchor,
+  required Size anchorSize,
+  required Widget child,
+}) {
+  return CustomSingleChildLayout(
+    delegate: _AsanaPopupInViewDelegate(anchor: anchor, anchorSize: anchorSize),
+    child: child,
+  );
+}
+
 /// Anchored range calendar (one picker UI) below a filter or detail field.
 Future<DateTimeRange?> showAsanaAnchoredDateRangePicker({
   required BuildContext anchorContext,
@@ -811,25 +866,13 @@ Future<DateTimeRange?> showAsanaAnchoredDateRangePicker({
 
   final offset = box.localToGlobal(Offset.zero);
   final size = box.size;
-  final screen = MediaQuery.sizeOf(anchorContext);
   const panelWidth = 380.0;
-  const panelHeight = 420.0;
   final accent = Theme.of(anchorContext).colorScheme.primary;
   final pickerTheme = Theme.of(anchorContext).copyWith(
     colorScheme: Theme.of(
       anchorContext,
     ).colorScheme.copyWith(primary: accent, onPrimary: Colors.white),
   );
-  var left = offset.dx;
-  if (left + panelWidth > screen.width - 8) {
-    left = screen.width - panelWidth - 8;
-  }
-  if (left < 8) left = 8;
-  var top = offset.dy + size.height + 4;
-  if (top + panelHeight > screen.height - 8) {
-    top = offset.dy - panelHeight - 4;
-  }
-  if (top < 8) top = 8;
 
   final picked = await showGeneralDialog<DateTimeRange>(
     context: anchorContext,
@@ -838,12 +881,10 @@ Future<DateTimeRange?> showAsanaAnchoredDateRangePicker({
     barrierColor: Colors.black26,
     transitionDuration: Duration.zero,
     pageBuilder: (dialogContext, animation, secondaryAnimation) {
-      return Stack(
-        children: [
-          Positioned(
-            left: left,
-            top: top,
-            child: Material(
+      return _asanaPopupOnScreen(
+        anchor: offset,
+        anchorSize: size,
+        child: Material(
               elevation: 8,
               borderRadius: BorderRadius.circular(8),
               clipBehavior: Clip.antiAlias,
@@ -863,8 +904,6 @@ Future<DateTimeRange?> showAsanaAnchoredDateRangePicker({
                 ),
               ),
             ),
-          ),
-        ],
       );
     },
   );
@@ -898,25 +937,13 @@ Future<AsanaDateRangePick?> showAsanaAnchoredFilterDateRangePicker({
 
   final offset = box.localToGlobal(Offset.zero);
   final size = box.size;
-  final screen = MediaQuery.sizeOf(anchorContext);
   const panelWidth = 380.0;
-  const panelHeight = 420.0;
   final accent = Theme.of(anchorContext).colorScheme.primary;
   final pickerTheme = Theme.of(anchorContext).copyWith(
     colorScheme: Theme.of(
       anchorContext,
     ).colorScheme.copyWith(primary: accent, onPrimary: Colors.white),
   );
-  var left = offset.dx;
-  if (left + panelWidth > screen.width - 8) {
-    left = screen.width - panelWidth - 8;
-  }
-  if (left < 8) left = 8;
-  var top = offset.dy + size.height + 4;
-  if (top + panelHeight > screen.height - 8) {
-    top = offset.dy - panelHeight - 4;
-  }
-  if (top < 8) top = 8;
 
   final now = HkTime.todayDateOnlyHk();
   return showGeneralDialog<AsanaDateRangePick>(
@@ -926,33 +953,29 @@ Future<AsanaDateRangePick?> showAsanaAnchoredFilterDateRangePicker({
     barrierColor: Colors.black26,
     transitionDuration: Duration.zero,
     pageBuilder: (dialogContext, animation, secondaryAnimation) {
-      return Stack(
-        children: [
-          Positioned(
-            left: left,
-            top: top,
-            child: Material(
-              elevation: 8,
-              borderRadius: BorderRadius.circular(8),
-              clipBehavior: Clip.antiAlias,
-              color: pickerTheme.colorScheme.surface,
-              child: Theme(
-                data: pickerTheme,
-                child: SizedBox(
-                  width: panelWidth,
-                  child: AsanaDateRangePickerPanel(
-                    initialRange: initialRange,
-                    firstDate: now.subtract(const Duration(days: 365 * 10)),
-                    lastDate: now.add(const Duration(days: 365 * 5)),
-                    accentColor: accent,
-                    helpText: helpText,
-                    allowClear: true,
-                  ),
-                ),
+      return _asanaPopupOnScreen(
+        anchor: offset,
+        anchorSize: size,
+        child: Material(
+          elevation: 8,
+          borderRadius: BorderRadius.circular(8),
+          clipBehavior: Clip.antiAlias,
+          color: pickerTheme.colorScheme.surface,
+          child: Theme(
+            data: pickerTheme,
+            child: SizedBox(
+              width: panelWidth,
+              child: AsanaDateRangePickerPanel(
+                initialRange: initialRange,
+                firstDate: now.subtract(const Duration(days: 365 * 10)),
+                lastDate: now.add(const Duration(days: 365 * 5)),
+                accentColor: accent,
+                helpText: helpText,
+                allowClear: true,
               ),
             ),
           ),
-        ],
+        ),
       );
     },
   );
@@ -977,25 +1000,13 @@ Future<AsanaMonthRangePick?> showAsanaAnchoredMonthRangePicker({
 
   final offset = box.localToGlobal(Offset.zero);
   final size = box.size;
-  final screen = MediaQuery.sizeOf(anchorContext);
   const panelWidth = 320.0;
-  const panelHeight = 360.0;
   final accent = Theme.of(anchorContext).colorScheme.primary;
   final pickerTheme = Theme.of(anchorContext).copyWith(
     colorScheme: Theme.of(
       anchorContext,
     ).colorScheme.copyWith(primary: accent, onPrimary: Colors.white),
   );
-  var left = offset.dx;
-  if (left + panelWidth > screen.width - 8) {
-    left = screen.width - panelWidth - 8;
-  }
-  if (left < 8) left = 8;
-  var top = offset.dy + size.height + 4;
-  if (top + panelHeight > screen.height - 8) {
-    top = offset.dy - panelHeight - 4;
-  }
-  if (top < 8) top = 8;
 
   return showGeneralDialog<AsanaMonthRangePick>(
     context: anchorContext,
@@ -1004,21 +1015,19 @@ Future<AsanaMonthRangePick?> showAsanaAnchoredMonthRangePicker({
     barrierColor: Colors.black26,
     transitionDuration: Duration.zero,
     pageBuilder: (dialogContext, animation, secondaryAnimation) {
-      return Stack(
-        children: [
-          Positioned(
-            left: left,
-            top: top,
-            child: Material(
-              elevation: 8,
-              borderRadius: BorderRadius.circular(8),
-              clipBehavior: Clip.antiAlias,
-              color: pickerTheme.colorScheme.surface,
-              child: Theme(
-                data: pickerTheme,
-                child: SizedBox(
-                  width: panelWidth,
-                  child: AsanaMonthRangePickerPanel(
+      return _asanaPopupOnScreen(
+        anchor: offset,
+        anchorSize: size,
+        child: Material(
+          elevation: 8,
+          borderRadius: BorderRadius.circular(8),
+          clipBehavior: Clip.antiAlias,
+          color: pickerTheme.colorScheme.surface,
+          child: Theme(
+            data: pickerTheme,
+            child: SizedBox(
+              width: panelWidth,
+              child: AsanaMonthRangePickerPanel(
                     initialStartMonth: startMonth,
                     initialEndMonth: endMonth,
                     firstDate: firstDate ?? DateTime(2025, 1, 1),
@@ -1036,8 +1045,6 @@ Future<AsanaMonthRangePick?> showAsanaAnchoredMonthRangePicker({
                 ),
               ),
             ),
-          ),
-        ],
       );
     },
   );
@@ -1058,25 +1065,13 @@ Future<DateTime?> showAsanaAnchoredSingleDatePicker({
   final initial = asanaDateOnlyFromPicker(initialDate ?? now);
   final offset = box.localToGlobal(Offset.zero);
   final size = box.size;
-  final screen = MediaQuery.sizeOf(anchorContext);
   const panelWidth = 380.0;
-  const panelHeight = 420.0;
   final accent = Theme.of(anchorContext).colorScheme.primary;
   final pickerTheme = Theme.of(anchorContext).copyWith(
     colorScheme: Theme.of(
       anchorContext,
     ).colorScheme.copyWith(primary: accent, onPrimary: Colors.white),
   );
-  var left = offset.dx;
-  if (left + panelWidth > screen.width - 8) {
-    left = screen.width - panelWidth - 8;
-  }
-  if (left < 8) left = 8;
-  var top = offset.dy + size.height + 4;
-  if (top + panelHeight > screen.height - 8) {
-    top = offset.dy - panelHeight - 4;
-  }
-  if (top < 8) top = 8;
 
   final picked = await showGeneralDialog<DateTime>(
     context: anchorContext,
@@ -1085,21 +1080,19 @@ Future<DateTime?> showAsanaAnchoredSingleDatePicker({
     barrierColor: Colors.black26,
     transitionDuration: Duration.zero,
     pageBuilder: (dialogContext, animation, secondaryAnimation) {
-      return Stack(
-        children: [
-          Positioned(
-            left: left,
-            top: top,
-            child: Material(
-              elevation: 8,
-              borderRadius: BorderRadius.circular(8),
-              clipBehavior: Clip.antiAlias,
-              color: pickerTheme.colorScheme.surface,
-              child: Theme(
-                data: pickerTheme,
-                child: SizedBox(
-                  width: panelWidth,
-                  child: AsanaSingleDatePickerPanel(
+      return _asanaPopupOnScreen(
+        anchor: offset,
+        anchorSize: size,
+        child: Material(
+          elevation: 8,
+          borderRadius: BorderRadius.circular(8),
+          clipBehavior: Clip.antiAlias,
+          color: pickerTheme.colorScheme.surface,
+          child: Theme(
+            data: pickerTheme,
+            child: SizedBox(
+              width: panelWidth,
+              child: AsanaSingleDatePickerPanel(
                     initialDate:
                         initial.isBefore(firstDate) || initial.isAfter(lastDate)
                         ? now
@@ -1112,8 +1105,6 @@ Future<DateTime?> showAsanaAnchoredSingleDatePicker({
                 ),
               ),
             ),
-          ),
-        ],
       );
     },
   );
@@ -1134,25 +1125,13 @@ Future<AsanaTimeOfDayHms?> showAsanaAnchoredTimePicker({
 
   final offset = box.localToGlobal(Offset.zero);
   final size = box.size;
-  final screen = MediaQuery.sizeOf(anchorContext);
   const panelWidth = 380.0;
-  const panelHeight = 220.0;
   final accent = Theme.of(anchorContext).colorScheme.primary;
   final pickerTheme = Theme.of(anchorContext).copyWith(
     colorScheme: Theme.of(
       anchorContext,
     ).colorScheme.copyWith(primary: accent, onPrimary: Colors.white),
   );
-  var left = offset.dx;
-  if (left + panelWidth > screen.width - 8) {
-    left = screen.width - panelWidth - 8;
-  }
-  if (left < 8) left = 8;
-  var top = offset.dy + size.height + 4;
-  if (top + panelHeight > screen.height - 8) {
-    top = offset.dy - panelHeight - 4;
-  }
-  if (top < 8) top = 8;
 
   return showGeneralDialog<AsanaTimeOfDayHms>(
     context: anchorContext,
@@ -1161,12 +1140,10 @@ Future<AsanaTimeOfDayHms?> showAsanaAnchoredTimePicker({
     barrierColor: Colors.black26,
     transitionDuration: Duration.zero,
     pageBuilder: (dialogContext, animation, secondaryAnimation) {
-      return Stack(
-        children: [
-          Positioned(
-            left: left,
-            top: top,
-            child: Material(
+      return _asanaPopupOnScreen(
+        anchor: offset,
+        anchorSize: size,
+        child: Material(
               elevation: 8,
               borderRadius: BorderRadius.circular(8),
               clipBehavior: Clip.antiAlias,
@@ -1184,9 +1161,7 @@ Future<AsanaTimeOfDayHms?> showAsanaAnchoredTimePicker({
                   ),
                 ),
               ),
-            ),
-          ),
-        ],
+        ),
       );
     },
   );

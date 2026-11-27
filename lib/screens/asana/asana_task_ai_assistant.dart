@@ -9,6 +9,7 @@ import '../../priority.dart';
 import '../../services/llm_service.dart';
 import '../../services/database_service.dart';
 import 'asana_project_ai_assistant.dart';
+import 'asana_proposal_ai_assistant.dart';
 import 'asana_subproject_ai_assistant.dart';
 import 'asana_project_milestone_section.dart';
 import '../../utils/hk_time.dart';
@@ -38,6 +39,19 @@ enum AsanaTaskAiFieldKey {
   milestones,
   milestoneDescription,
   milestonePercent,
+  proposalRaisedByStage,
+  proposalRaisedOnStage,
+  proposalPlan,
+  proposalSolutionLinks,
+  proposalMeetingDate,
+  proposalMeetingDiscussed,
+  proposalMeetingActions,
+  proposalMeetingByAgreement,
+  proposalMeetingOnAgreement,
+  proposalNewMeeting,
+  proposalNewSolution,
+  proposalRemoveMeeting,
+  proposalRemoveSolution,
 }
 
 class AsanaAiAuditContext {
@@ -66,7 +80,15 @@ bool asanaTaskAiFieldUsesFullWidth(AsanaTaskAiFieldKey key) {
       key == AsanaTaskAiFieldKey.recurrence ||
       key == AsanaTaskAiFieldKey.milestones ||
       key == AsanaTaskAiFieldKey.milestoneDescription ||
-      key == AsanaTaskAiFieldKey.milestonePercent;
+      key == AsanaTaskAiFieldKey.milestonePercent ||
+      key == AsanaTaskAiFieldKey.proposalPlan ||
+      key == AsanaTaskAiFieldKey.proposalSolutionLinks ||
+      key == AsanaTaskAiFieldKey.proposalMeetingDiscussed ||
+      key == AsanaTaskAiFieldKey.proposalMeetingActions ||
+      key == AsanaTaskAiFieldKey.proposalNewMeeting ||
+      key == AsanaTaskAiFieldKey.proposalNewSolution ||
+      key == AsanaTaskAiFieldKey.proposalRemoveMeeting ||
+      key == AsanaTaskAiFieldKey.proposalRemoveSolution;
 }
 
 /// Theme-derived colors for the AI assistant chrome and suggestion glow.
@@ -287,6 +309,7 @@ enum AsanaTaskAiAssistantMode {
   projectFields,
   subprojectFields,
   subtaskFields,
+  proposalFields,
 }
 
 class AsanaSubtaskAiFormSnapshot {
@@ -1748,6 +1771,8 @@ class AsanaTaskAiController extends ChangeNotifier {
     this.projectApply,
     this.subprojectSnapshot,
     this.subprojectApply,
+    this.proposalSnapshot,
+    this.proposalApply,
     this.subtaskSnapshot,
     this.onApplySubtaskName,
     this.onApplySubtaskDescription,
@@ -1762,7 +1787,9 @@ class AsanaTaskAiController extends ChangeNotifier {
     this.onApplyReason,
     this.auditContext,
   }) : assert(
-         mode == AsanaTaskAiAssistantMode.taskFields
+         mode == AsanaTaskAiAssistantMode.proposalFields
+             ? proposalSnapshot != null && proposalApply != null
+             : mode == AsanaTaskAiAssistantMode.taskFields
              ? formSnapshot != null && apply != null
              : mode == AsanaTaskAiAssistantMode.projectFields
              ? projectSnapshot != null && projectApply != null
@@ -1784,6 +1811,8 @@ class AsanaTaskAiController extends ChangeNotifier {
   final AsanaProjectAiApply? projectApply;
   final AsanaSubprojectAiFormSnapshot Function()? subprojectSnapshot;
   final AsanaSubprojectAiApply? subprojectApply;
+  final AsanaProposalAiFormSnapshot Function()? proposalSnapshot;
+  final AsanaProposalAiApply? proposalApply;
   final AsanaSubtaskAiFormSnapshot Function()? subtaskSnapshot;
   final void Function(String name)? onApplySubtaskName;
   final void Function(String description)? onApplySubtaskDescription;
@@ -1841,13 +1870,32 @@ class AsanaTaskAiController extends ChangeNotifier {
   }
 
   void _dismissLine(AsanaTaskAiSuggestionLine line) {
-    if (line.linkIndex != null &&
-        (line.fieldKey == AsanaTaskAiFieldKey.websiteLink ||
-            line.fieldKey == AsanaTaskAiFieldKey.milestoneDescription ||
-            line.fieldKey == AsanaTaskAiFieldKey.milestonePercent)) {
+    if (line.linkIndex != null && _aiLineDismissesByIndex(line.fieldKey)) {
       dismissIndexedField(line.fieldKey, line.linkIndex!);
     } else {
       dismissField(line.fieldKey);
+    }
+  }
+
+  bool _aiLineDismissesByIndex(AsanaTaskAiFieldKey key) {
+    switch (key) {
+      case AsanaTaskAiFieldKey.websiteLink:
+      case AsanaTaskAiFieldKey.milestoneDescription:
+      case AsanaTaskAiFieldKey.milestonePercent:
+      case AsanaTaskAiFieldKey.proposalPlan:
+      case AsanaTaskAiFieldKey.proposalSolutionLinks:
+      case AsanaTaskAiFieldKey.proposalMeetingDate:
+      case AsanaTaskAiFieldKey.proposalMeetingDiscussed:
+      case AsanaTaskAiFieldKey.proposalMeetingActions:
+      case AsanaTaskAiFieldKey.proposalMeetingByAgreement:
+      case AsanaTaskAiFieldKey.proposalMeetingOnAgreement:
+      case AsanaTaskAiFieldKey.proposalNewMeeting:
+      case AsanaTaskAiFieldKey.proposalNewSolution:
+      case AsanaTaskAiFieldKey.proposalRemoveMeeting:
+      case AsanaTaskAiFieldKey.proposalRemoveSolution:
+        return true;
+      default:
+        return false;
     }
   }
 
@@ -1982,10 +2030,7 @@ class AsanaTaskAiController extends ChangeNotifier {
     AsanaTaskAiSuggestionLine line,
     int fallbackIndex,
   ) {
-    if (line.linkIndex != null &&
-        (line.fieldKey == AsanaTaskAiFieldKey.websiteLink ||
-            line.fieldKey == AsanaTaskAiFieldKey.milestoneDescription ||
-            line.fieldKey == AsanaTaskAiFieldKey.milestonePercent)) {
+    if (line.linkIndex != null && _aiLineDismissesByIndex(line.fieldKey)) {
       return '${line.fieldKey.name}_${line.linkIndex}';
     }
     return line.fieldKey.name;
@@ -2051,7 +2096,20 @@ class AsanaTaskAiController extends ChangeNotifier {
     notifyListeners();
     try {
       final prompt = promptController.text;
-      if (mode == AsanaTaskAiAssistantMode.commentOnly) {
+      if (mode == AsanaTaskAiAssistantMode.proposalFields) {
+        final form = proposalSnapshot!();
+        final raw = await LlmService.suggestAsanaProposalDraft(
+          userPrompt: prompt,
+          formContext: form.buildLlmContext(),
+        );
+        lines = AsanaProposalAiSuggestionBuilder.build(
+          raw: raw,
+          form: form,
+          apply: proposalApply!,
+        );
+        overallFeedback = deriveOverallFeedback(raw, lines);
+        unawaited(_recordAudit(prompt: prompt, raw: raw));
+      } else if (mode == AsanaTaskAiAssistantMode.commentOnly) {
         final form = commentSnapshot!();
         final raw = await LlmService.suggestCommentDraft(
           userPrompt: prompt,
@@ -2228,6 +2286,7 @@ class _AsanaTaskAiDockState extends State<AsanaTaskAiDock> {
     final commentOnly = mode == AsanaTaskAiAssistantMode.commentOnly;
     final projectOnly = mode == AsanaTaskAiAssistantMode.projectFields;
     final subprojectOnly = mode == AsanaTaskAiAssistantMode.subprojectFields;
+    final proposalOnly = mode == AsanaTaskAiAssistantMode.proposalFields;
 
     return Material(
       color: colors.boxBackground,
@@ -2314,6 +2373,7 @@ class _AsanaTaskAiDockState extends State<AsanaTaskAiDock> {
                       commentOnly: commentOnly,
                       projectOnly: projectOnly,
                       subprojectOnly: subprojectOnly,
+                      proposalOnly: proposalOnly,
                     ),
                   ),
               ],
@@ -2333,6 +2393,7 @@ class _AsanaTaskAiPromptContent extends StatelessWidget {
     required this.commentOnly,
     required this.projectOnly,
     required this.subprojectOnly,
+    required this.proposalOnly,
   });
 
   final AsanaTaskAiController controller;
@@ -2341,6 +2402,7 @@ class _AsanaTaskAiPromptContent extends StatelessWidget {
   final bool commentOnly;
   final bool projectOnly;
   final bool subprojectOnly;
+  final bool proposalOnly;
 
   bool _enterSubmitsPrompt(BuildContext context) {
     if (!kIsWeb) return false;
@@ -2367,6 +2429,8 @@ class _AsanaTaskAiPromptContent extends StatelessWidget {
                   ? 'Describe the project, then tap Analyse. Suggestions appear on matching fields.'
                   : subprojectOnly
                   ? 'Describe the sub-project, then tap Analyse. Suggestions appear on matching fields.'
+                  : proposalOnly
+                  ? 'Describe what to change on this proposal, then tap Analyse. Suggestions appear on the matching fields, including a new meeting or solution.'
                   : 'Describe the task, then tap Analyse. Suggestions appear on matching fields.',
               style: asanaDetailLabelStyle(context),
             ),

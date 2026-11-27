@@ -310,6 +310,101 @@ Rules:
     return _chatCompletionJsonObject(body);
   }
 
+  /// Structured proposal-field suggestions for the proposal slide.
+  static Future<Map<String, dynamic>> suggestAsanaProposalDraft({
+    required String userPrompt,
+    required String formContext,
+  }) async {
+    if (!isConfigured) {
+      throw StateError(_missingConfigMessage);
+    }
+    final trimmed = userPrompt.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError('Prompt is empty');
+    }
+
+    const system = '''
+You help users fill the proposal slide in a workplace project tracker.
+A proposal is a record. The raised-by side writes the request. The raised-on side writes how that request becomes work. Neither side has to satisfy the other.
+Reply with ONLY one JSON object (no markdown, no code fences).
+
+Schema:
+{
+  "related": true,
+  "message": "optional short note when nothing can be suggested",
+  "overallComment": "1-3 sentences when you suggest any change",
+  "title": "string or null",
+  "request": "string or null",
+  "comment": "comment draft or null",
+  "raisedByNames": ["staff names"] or [],
+  "raisedOnNames": ["staff names"] or [],
+  "requestToSolveBy": "YYYY-MM-DD" or null,
+  "proposalToSolveBy": "YYYY-MM-DD" or null,
+  "raisedByStage": "Requested" or "Resting" or "Withdrawn" or "Closed" or null,
+  "raisedOnStage": "Received" or "Studying" or "Can take up" or "Working on it" or "Cannot take up" or "Completed" or null,
+  "websiteLinks": [ { "url": "https://...", "description": "short label" } ] or [],
+  "newMeetings": [
+    { "date": "YYYY-MM-DD", "discussed": "what was clarified", "actions": ["action"] }
+  ] or [],
+  "updateMeetings": [
+    {
+      "number": 1,
+      "date": "YYYY-MM-DD or null",
+      "discussed": "string or null",
+      "actions": ["action"] or null,
+      "raisedByAgreement": "Agreed" or "Not agreed" or "Not answered" or null,
+      "raisedOnAgreement": "Agreed" or "Not agreed" or "Not answered" or null,
+      "remove": false
+    }
+  ] or [],
+  "newSolutions": [
+    { "plan": "how the request becomes work", "workKeys": ["w1"] }
+  ] or [],
+  "updateSolutions": [
+    { "number": 1, "plan": "string or null", "workKeys": ["w1"] or null, "remove": false }
+  ] or []
+}
+
+Rules:
+- The user is on the proposal slide. Always set "related": true.
+- Suggest only fields the context marks as editable. Omit locked fields.
+- A new meeting or a new solution is a real suggestion when the user asks for another meeting, another summary, another plan, or another solution. Do not rewrite an existing card when they asked for a new one.
+- updateMeetings.number and updateSolutions.number are the cards already on the slide.
+- remove is true only when the user asks to remove that card.
+- If you change a meeting's discussed text or its actions, omit both agreement fields. The form clears the agreements when those texts change.
+- raisedByAgreement and raisedOnAgreement are only for the side the context says this user can set.
+- Do not set the representatives, Agreed delivery date, Combined agreement, Expected completion, or Status. Those are derived or chosen by a button, not by this assistant.
+- Do not invent tasks. workKeys must be keys from the linkable-work list. To add work to a solution, include the keys already on it plus the new keys. Omit workKeys to leave the links unchanged.
+- A task or sub-task already on that solution is not offered again.
+- Dates are YYYY-MM-DD, calculated from Today (Hong Kong) when the user says today, tomorrow, or a weekday.
+- Raised-by stage is exactly Requested, Resting, Withdrawn, or Closed.
+- Raised-on stage is exactly Received, Studying, Can take up, Working on it, Cannot take up, or Completed.
+- The raised-by representative may change raisedByNames and raisedOnNames. The raised-on representative may change raisedOnNames only.
+- raisedByNames keeps the raised-by representative. raisedOnNames must not include that representative, and must keep at least one person. Names come only from the staff list.
+- comment is the unsent comment draft. Use it when the user asks to write or improve a comment.
+- websiteLinks are web addresses only. Do not invent a file upload. If the user asks to attach a file, say in message that a file has to be chosen on the slide.
+- Avoid echoing a value that is already on the form.
+- overallComment is required when any field, meeting, or solution is set. The user adopts each suggestion.
+''';
+
+    final user = StringBuffer()
+      ..writeln(formContext.trim())
+      ..writeln()
+      ..writeln('User prompt:')
+      ..writeln(trimmed);
+
+    final body = jsonEncode({
+      'model': _effectiveModel,
+      'messages': [
+        {'role': 'system', 'content': system},
+        {'role': 'user', 'content': user.toString()},
+      ],
+      'temperature': 0.2,
+    });
+
+    return _chatCompletionJsonObject(body);
+  }
+
   /// Structured sub-project field suggestions for the Asana sub-project slide.
   static Future<Map<String, dynamic>> suggestAsanaSubprojectDraft({
     required String userPrompt,

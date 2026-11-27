@@ -10,6 +10,7 @@ class StaffTeamLookupResult {
     this.teamName,
     this.staffEmailFromDb,
     this.staffActive,
+    this.directorOrAbove = false,
     this.errorMessage,
   });
 
@@ -32,6 +33,9 @@ class StaffTeamLookupResult {
   /// `staff.email` from the matched row (for verification vs login email).
   final String? staffEmailFromDb;
   final bool? staffActive;
+
+  /// `staff.director_or_above` for the signed-in account.
+  final bool directorOrAbove;
   final String? errorMessage;
 
   bool get isSuccess => errorMessage == null && staffId != null;

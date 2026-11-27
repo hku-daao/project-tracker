@@ -45,6 +45,7 @@ class _AnchoredOverlayPosition extends StatefulWidget {
     this.widthAlignContext,
     this.placement = AsanaAnchoredVerticalPlacement.below,
     required this.width,
+    required this.viewportSize,
     required this.child,
   });
 
@@ -55,6 +56,7 @@ class _AnchoredOverlayPosition extends StatefulWidget {
   final BuildContext? widthAlignContext;
   final AsanaAnchoredVerticalPlacement placement;
   final double width;
+  final Size viewportSize;
   final Widget child;
 
   @override
@@ -110,8 +112,8 @@ class _AnchoredOverlayPositionState extends State<_AnchoredOverlayPosition>
     final anchorOffset = anchorBox.localToGlobal(Offset.zero);
     final widthOffset = widthBox.localToGlobal(Offset.zero);
     final widthSize = widthBox.size;
-    final viewportW = MediaQuery.sizeOf(context).width;
-    final viewportH = MediaQuery.sizeOf(context).height;
+    final viewportW = widget.viewportSize.width;
+    final viewportH = widget.viewportSize.height;
     final left = asanaClampPanelLeft(
       anchorLeft: widthOffset.dx,
       anchorWidth: widthSize.width,
@@ -119,28 +121,25 @@ class _AnchoredOverlayPositionState extends State<_AnchoredOverlayPosition>
       viewportWidth: viewportW,
     );
 
-    var placeAbove = widget.placement == AsanaAnchoredVerticalPlacement.above;
     final childBox = _childKey.currentContext?.findRenderObject() as RenderBox?;
     final panelHeight = childBox?.size.height ?? 0;
-    if (placeAbove && panelHeight > 0) {
-      final panelTop = anchorOffset.dy - _kAnchorGap - panelHeight;
-      if (panelTop < _kViewportMargin) {
-        placeAbove = false;
-      }
-    }
-
+    final maxHeight = math.max(96.0, viewportH - _kViewportMargin * 2);
     final double? top;
     final double? bottom;
-    final double maxHeight;
-    if (placeAbove) {
+    if (widget.placement == AsanaAnchoredVerticalPlacement.above &&
+        panelHeight > 0 &&
+        anchorOffset.dy - _kAnchorGap - panelHeight >= _kViewportMargin) {
       top = null;
       bottom = viewportH - anchorOffset.dy + _kAnchorGap;
-      maxHeight = (anchorOffset.dy - _kAnchorGap - _kViewportMargin)
-          .clamp(96.0, viewportH);
     } else {
-      top = anchorOffset.dy + anchorBox.size.height + _kAnchorGap;
       bottom = null;
-      maxHeight = (viewportH - top - _kViewportMargin).clamp(96.0, viewportH);
+      var nextTop = anchorOffset.dy + anchorBox.size.height + _kAnchorGap;
+      if (panelHeight > 0 &&
+          nextTop + panelHeight > viewportH - _kViewportMargin) {
+        nextTop = viewportH - _kViewportMargin - panelHeight;
+      }
+      if (nextTop < _kViewportMargin) nextTop = _kViewportMargin;
+      top = nextTop;
     }
 
     final changed =
@@ -167,27 +166,36 @@ class _AnchoredOverlayPositionState extends State<_AnchoredOverlayPosition>
 
   @override
   Widget build(BuildContext context) {
+    if (_laidOut) _scheduleMeasure();
     if (!_laidOut) return const SizedBox.shrink();
-    Widget child = KeyedSubtree(key: _childKey, child: widget.child);
+    Widget child = SizeChangedLayoutNotifier(
+      child: KeyedSubtree(key: _childKey, child: widget.child),
+    );
     if (_maxHeight != null) {
       child = ConstrainedBox(
         constraints: BoxConstraints(maxHeight: _maxHeight!),
         child: child,
       );
     }
-    if (_bottom != null) {
-      return Positioned(
-        left: _left,
-        bottom: _bottom,
-        width: widget.width,
-        child: child,
-      );
-    }
-    return Positioned(
-      left: _left,
-      top: _top,
-      width: widget.width,
-      child: child,
+    final positioned = _bottom != null
+        ? Positioned(
+            left: _left,
+            bottom: _bottom,
+            width: widget.width,
+            child: child,
+          )
+        : Positioned(
+            left: _left,
+            top: _top,
+            width: widget.width,
+            child: child,
+          );
+    return NotificationListener<SizeChangedLayoutNotification>(
+      onNotification: (_) {
+        _scheduleMeasure();
+        return false;
+      },
+      child: positioned,
     );
   }
 }
@@ -227,26 +235,38 @@ Future<void> showAsanaAnchoredOverlay({
 
   entry = OverlayEntry(
     builder: (ctx) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          Positioned.fill(
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: (_) {
-                if (barrierActive) close();
-              },
-            ),
-          ),
-          _AnchoredOverlayPosition(
-            anchorLink: anchorLink,
-            anchorContext: anchorContext,
-            widthAlignContext: widthAlignContext,
-            placement: placement,
-            width: width,
-            child: builder(ctx, close),
-          ),
-        ],
+      return LayoutBuilder(
+        builder: (ctx, constraints) {
+          final media = MediaQuery.sizeOf(ctx);
+          final viewport = Size(
+            constraints.maxWidth.isFinite ? constraints.maxWidth : media.width,
+            constraints.maxHeight.isFinite
+                ? constraints.maxHeight
+                : media.height,
+          );
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: (_) {
+                    if (barrierActive) close();
+                  },
+                ),
+              ),
+              _AnchoredOverlayPosition(
+                anchorLink: anchorLink,
+                anchorContext: anchorContext,
+                widthAlignContext: widthAlignContext,
+                placement: placement,
+                width: width,
+                viewportSize: viewport,
+                child: builder(ctx, close),
+              ),
+            ],
+          );
+        },
       );
     },
   );

@@ -29,6 +29,8 @@ class AsanaDetailSlidePanel extends StatefulWidget {
     this.onSubtaskCreated,
     this.onSubtaskChanged,
     this.onTaskChanged,
+    this.onProposalCreated,
+    this.onProposalChanged,
     this.detailRefreshToken = 0,
   });
 
@@ -53,6 +55,8 @@ class AsanaDetailSlidePanel extends StatefulWidget {
   final void Function(String parentTaskId, String subtaskId)? onSubtaskCreated;
   final VoidCallback? onSubtaskChanged;
   final VoidCallback? onTaskChanged;
+  final void Function(String proposalId)? onProposalCreated;
+  final VoidCallback? onProposalChanged;
 
   @override
   State<AsanaDetailSlidePanel> createState() => _AsanaDetailSlidePanelState();
@@ -113,6 +117,8 @@ class _AsanaDetailSlidePanelState extends State<AsanaDetailSlidePanel> {
       AsanaProjectDetailSelection() => null,
       AsanaCreateProjectDetailSelection() => null,
       AsanaCreateDiscussionDetailSelection() => null,
+      AsanaProposalDetailSelection() => null,
+      AsanaCreateProposalDetailSelection() => null,
       AsanaSubprojectDetailSelection() => null,
       AsanaCreateSubprojectDetailSelection() => null,
       _ => stack.last,
@@ -144,6 +150,8 @@ class _AsanaDetailSlidePanelState extends State<AsanaDetailSlidePanel> {
       AsanaSubprojectDetailSelection() ||
       AsanaCreateSubprojectDetailSelection() => 'Sub-project Details',
       AsanaCreateDiscussionDetailSelection() => 'Discussion',
+      AsanaProposalDetailSelection() ||
+      AsanaCreateProposalDetailSelection() => 'Proposal Details',
     };
 
     return Material(
@@ -264,6 +272,8 @@ class _AsanaDetailSlidePanelState extends State<AsanaDetailSlidePanel> {
                       onSubtaskCreated: widget.onSubtaskCreated,
                       onSubtaskChanged: widget.onSubtaskChanged,
                       onTaskChanged: widget.onTaskChanged,
+                      onProposalCreated: widget.onProposalCreated,
+                      onProposalChanged: widget.onProposalChanged,
                       detailRefreshToken: widget.detailRefreshToken,
                     ),
             ),

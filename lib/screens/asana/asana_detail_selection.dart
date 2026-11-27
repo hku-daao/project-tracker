@@ -18,6 +18,10 @@ sealed class AsanaDetailSelection {
       AsanaCreateProjectDetailSelection;
   const factory AsanaDetailSelection.createDiscussion() =
       AsanaCreateDiscussionDetailSelection;
+  const factory AsanaDetailSelection.proposal(String proposalId) =
+      AsanaProposalDetailSelection;
+  const factory AsanaDetailSelection.createProposal() =
+      AsanaCreateProposalDetailSelection;
   const factory AsanaDetailSelection.subproject({
     required String subprojectId,
     required String projectId,
@@ -61,6 +65,15 @@ final class AsanaCreateProjectDetailSelection extends AsanaDetailSelection {
 
 final class AsanaCreateDiscussionDetailSelection extends AsanaDetailSelection {
   const AsanaCreateDiscussionDetailSelection();
+}
+
+final class AsanaProposalDetailSelection extends AsanaDetailSelection {
+  const AsanaProposalDetailSelection(this.proposalId);
+  final String proposalId;
+}
+
+final class AsanaCreateProposalDetailSelection extends AsanaDetailSelection {
+  const AsanaCreateProposalDetailSelection();
 }
 
 final class AsanaSubprojectDetailSelection extends AsanaDetailSelection {

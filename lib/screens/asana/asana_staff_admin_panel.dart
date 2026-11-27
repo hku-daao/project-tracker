@@ -84,6 +84,7 @@ class _StaffRow {
     required this.teamId,
     required this.officeId,
     required this.active,
+    required this.directorOrAbove,
     required this.removable,
   });
 
@@ -93,6 +94,7 @@ class _StaffRow {
   final String? teamId;
   final String? officeId;
   final bool active;
+  final bool directorOrAbove;
   final bool removable;
 }
 
@@ -219,6 +221,7 @@ class _AsanaStaffAdminPanelState extends State<AsanaStaffAdminPanel> {
             teamId: raw['teamId']?.toString(),
             officeId: raw['officeId']?.toString(),
             active: raw['active'] != false,
+            directorOrAbove: raw['directorOrAbove'] == true,
             removable: raw['removable'] == true,
           ),
     ];
@@ -855,6 +858,9 @@ class _StaffListPane extends StatelessWidget {
                         _teamName(person),
                         person.email,
                         person.active ? 'Active' : 'Inactive',
+                        person.directorOrAbove
+                            ? 'Director or above'
+                            : 'Not director or above',
                       ].join(' · ');
                       return Material(
                         color: palette.tableColors.subtaskRow,
@@ -1292,6 +1298,7 @@ class _StaffFormDialogState extends State<_StaffFormDialog> {
   String? _officeId;
   String? _teamId;
   bool _active = true;
+  bool _directorOrAbove = false;
   String? _dismissedName;
   String? _formError;
   bool _saving = false;
@@ -1303,6 +1310,7 @@ class _StaffFormDialogState extends State<_StaffFormDialog> {
     _email = TextEditingController(text: existing?.email ?? '');
     _name = TextEditingController(text: existing?.name ?? '');
     _active = existing?.active ?? true;
+    _directorOrAbove = existing?.directorOrAbove ?? false;
     final currentTeam = existing?.teamId?.trim().toLowerCase();
     _TeamRow? team;
     for (final item in widget.teams) {
@@ -1427,6 +1435,7 @@ class _StaffFormDialogState extends State<_StaffFormDialog> {
         'name': _name.text.trim(),
         'teamId': _teamId,
         'active': _active,
+        'directorOrAbove': _directorOrAbove,
       });
     } catch (e) {
       if (!mounted) return;
@@ -1604,6 +1613,37 @@ class _StaffFormDialogState extends State<_StaffFormDialog> {
                       ),
                       const Text('Active'),
                     ],
+                  ),
+                ),
+                Transform.translate(
+                  offset: const Offset(-15, 0),
+                  child: Row(
+                    children: [
+                      Checkbox(
+                        value: _directorOrAbove,
+                        materialTapTargetSize: MaterialTapTargetSize.padded,
+                        onChanged: _saving
+                            ? null
+                            : (value) => setState(
+                                () => _directorOrAbove = value ?? false,
+                              ),
+                      ),
+                      const Text('Director or above'),
+                    ],
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Director or above. This person can set the creator when creating a project, sub-project, task, or sub-task, and can replace the creator when that creator is inactive. They also appear in every assignee list.',
+                    textAlign: TextAlign.left,
+                    style: asanaTextStyle(
+                      theme.textTheme.bodySmall,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
+                      color: kAsanaTextSecondary,
+                      height: 1.35,
+                    ),
                   ),
                 ),
                 if (_formError != null) ...[

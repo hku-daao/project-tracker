@@ -61,6 +61,7 @@ class AsanaDetailTwoColumnRow extends StatelessWidget {
     this.bottomPadding = 10,
     this.crossAxisAlignment = CrossAxisAlignment.center,
     this.labelMaxLines = 1,
+    this.labelTopPadding,
   });
 
   final String label;
@@ -70,6 +71,10 @@ class AsanaDetailTwoColumnRow extends StatelessWidget {
   final double bottomPadding;
   final CrossAxisAlignment crossAxisAlignment;
   final int labelMaxLines;
+
+  /// Top inset on the label when the row is top-aligned. The default 8 lines a
+  /// label up with a text field. Pass 0 when the value is already a text line.
+  final double? labelTopPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +90,7 @@ class AsanaDetailTwoColumnRow extends StatelessWidget {
             width: effectiveLabelWidth,
             child: Padding(
               padding: crossAxisAlignment == CrossAxisAlignment.start
-                  ? const EdgeInsets.only(top: 8)
+                  ? EdgeInsets.only(top: labelTopPadding ?? 8)
                   : EdgeInsets.zero,
               child: labelTrailing == null
                 ? Text(
@@ -103,9 +108,9 @@ class AsanaDetailTwoColumnRow extends StatelessWidget {
                         child: Text(
                           label,
                           style: asanaDetailLabelStyle(context),
-                          maxLines: 1,
+                          maxLines: labelMaxLines,
                           overflow: TextOverflow.ellipsis,
-                          softWrap: false,
+                          softWrap: labelMaxLines > 1,
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -276,6 +281,7 @@ class AsanaHoverTextField extends StatefulWidget {
     this.keyboardType,
     this.inputFormatters,
     this.onChanged,
+    this.focusNode,
     this.expands = false,
     this.spellCheck = true,
   });
@@ -290,6 +296,7 @@ class AsanaHoverTextField extends StatefulWidget {
   final TextInputType? keyboardType;
   final List<TextInputFormatter>? inputFormatters;
   final ValueChanged<String>? onChanged;
+  final FocusNode? focusNode;
   final bool expands;
 
   /// Red underline and click-to-apply spelling suggestions.
@@ -349,6 +356,7 @@ class _AsanaHoverTextFieldState extends State<AsanaHoverTextField> {
           onTextReplaced: widget.onChanged,
           builder: (controller, onSpellTap) => TextField(
             controller: controller,
+            focusNode: widget.focusNode,
             readOnly: widget.readOnly || !widget.canEdit,
             onTap: widget.readOnly
                 ? null
@@ -1211,110 +1219,86 @@ class AsanaComplexityInfoButton extends StatelessWidget {
 
   final AsanaLandingPalette palette;
 
-  Future<void> _showDialog(BuildContext context) async {
-    final theme = Theme.of(context);
-    final bodyStyle = asanaTextStyle(
-      theme.textTheme.bodyMedium,
-      fontSize: 14,
-      fontWeight: FontWeight.w400,
-      color: kAsanaTextSecondary,
-      height: 1.4,
-    )!;
-    final titleStyle = asanaTextStyle(
-      theme.textTheme.titleMedium,
-      fontSize: 18,
-      fontWeight: FontWeight.w600,
-      color: kAsanaTextPrimary,
-    )!;
-    final boldStyle = bodyStyle.copyWith(
-      color: kAsanaTextPrimary,
-      fontWeight: FontWeight.w700,
-    );
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: palette.panelBackground,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-          side: const BorderSide(color: Color(0xFFEDEAE9), width: 1),
-        ),
-        elevation: 12,
-        child: Container(
-          width: 440,
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SelectableText('How to choose Complexity', style: titleStyle),
-              const SizedBox(height: 12),
-              SelectableText.rich(
-                TextSpan(
-                  style: bodyStyle,
-                  children: [
-                    const TextSpan(
-                      text:
-                          'Complexity is about how difficult the work is to complete well, not about urgency or importance.\n\n',
-                    ),
-                    TextSpan(text: 'Low\n', style: boldStyle),
-                    const TextSpan(
-                      text:
-                          '- Clear goal and familiar steps.\n'
-                          '- Few dependencies, low uncertainty, and minimal coordination.\n\n',
-                    ),
-                    TextSpan(text: 'Medium\n', style: boldStyle),
-                    const TextSpan(
-                      text:
-                          '- Several steps, some analysis, or some coordination.\n'
-                          '- Moderate dependencies or follow-up checks may be needed.\n\n',
-                    ),
-                    TextSpan(text: 'High\n', style: boldStyle),
-                    const TextSpan(
-                      text:
-                          '- Significant uncertainty, risk, or many dependencies.\n'
-                          '- Requires substantial coordination, decisions, validation, or extended effort.',
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: palette.accent,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                  ),
-                  child: const Text('OK'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Tooltip(
       message: 'What is complexity?',
       child: IconButton(
-        onPressed: () => _showDialog(context),
+        onPressed: () => _showAsanaFieldInfoDialog(
+          context: context,
+          palette: palette,
+          title: 'How to choose Complexity',
+          intro:
+              'Complexity is about how difficult the work is to complete well, not about urgency or importance.',
+          sections: const [
+            (
+              'Low',
+              '- Clear goal and familiar steps.\n'
+                  '- Few dependencies, low uncertainty, and minimal coordination.',
+            ),
+            (
+              'Medium',
+              '- Several steps, some analysis, or some coordination.\n'
+                  '- Moderate dependencies or follow-up checks may be needed.',
+            ),
+            (
+              'High',
+              '- Significant uncertainty, risk, or many dependencies.\n'
+                  '- Requires substantial coordination, decisions, validation, or extended effort.',
+            ),
+          ],
+        ),
         icon: Icon(Icons.info_outline, size: 20, color: palette.accent),
         padding: EdgeInsets.zero,
         constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
         splashRadius: 18,
       ),
     );
+  }
+}
+
+/// Complexity on a task or sub-task slide. A chosen value is a label.
+class AsanaComplexityFieldValue extends StatelessWidget {
+  const AsanaComplexityFieldValue({
+    super.key,
+    required this.value,
+    required this.canEdit,
+    this.onTap,
+    this.anchorLink,
+  });
+
+  final String? value;
+  final bool canEdit;
+  final void Function(BuildContext anchorContext)? onTap;
+  final LayerLink? anchorLink;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = value?.trim() ?? '';
+    final hasValue = text.isNotEmpty;
+    Widget child = Align(
+      alignment: Alignment.centerLeft,
+      child: MouseRegion(
+        cursor: canEdit && onTap != null
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        child: GestureDetector(
+          onTap: canEdit && onTap != null ? () => onTap!(context) : null,
+          child: hasValue
+              ? AsanaComplexityChip(label: text)
+              : Text(
+                  canEdit ? 'Select complexity' : '—',
+                  style: asanaDetailValueStyle(context).copyWith(
+                    color: kAsanaTextSecondary,
+                  ),
+                ),
+        ),
+      ),
+    );
+    if (anchorLink != null) {
+      child = CompositedTransformTarget(link: anchorLink!, child: child);
+    }
+    return child;
   }
 }
 
@@ -1522,6 +1506,14 @@ class AsanaCommencementInfoButton extends StatelessWidget {
   }
 }
 
+Widget _asanaInfoSectionTitle(String title, TextStyle boldStyle) {
+  final label = asanaFieldValueLabel(title);
+  if (label != null) {
+    return Align(alignment: Alignment.centerLeft, child: label);
+  }
+  return SelectableText(title, style: boldStyle);
+}
+
 Future<void> _showAsanaFieldInfoDialog({
   required BuildContext context,
   required AsanaLandingPalette palette,
@@ -1566,20 +1558,23 @@ Future<void> _showAsanaFieldInfoDialog({
           children: [
             SelectableText(title, style: titleStyle),
             const SizedBox(height: 12),
-            SelectableText.rich(
-              TextSpan(
-                style: bodyStyle,
-                children: [
-                  TextSpan(text: '$intro\n\n'),
-                  for (var i = 0; i < sections.length; i++) ...[
-                    TextSpan(text: '${sections[i].$1}\n', style: boldStyle),
-                    TextSpan(
-                      text: i == sections.length - 1
-                          ? sections[i].$2
-                          : '${sections[i].$2}\n\n',
-                    ),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.7,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SelectableText(intro, style: bodyStyle),
+                    for (final section in sections) ...[
+                      const SizedBox(height: 12),
+                      _asanaInfoSectionTitle(section.$1, boldStyle),
+                      const SizedBox(height: 4),
+                      SelectableText(section.$2, style: bodyStyle),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
             const SizedBox(height: 24),
@@ -1606,6 +1601,44 @@ Future<void> _showAsanaFieldInfoDialog({
       ),
     ),
   );
+}
+
+/// Information button used beside a slide field label.
+class AsanaFieldInfoButton extends StatelessWidget {
+  const AsanaFieldInfoButton({
+    super.key,
+    required this.palette,
+    required this.tooltip,
+    required this.title,
+    required this.intro,
+    required this.sections,
+  });
+
+  final AsanaLandingPalette palette;
+  final String tooltip;
+  final String title;
+  final String intro;
+  final List<(String title, String body)> sections;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: IconButton(
+        onPressed: () => _showAsanaFieldInfoDialog(
+          context: context,
+          palette: palette,
+          title: title,
+          intro: intro,
+          sections: sections,
+        ),
+        icon: Icon(Icons.info_outline, size: 20, color: palette.accent),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+        splashRadius: 18,
+      ),
+    );
+  }
 }
 
 /// Submission pill for slide detail rows (matches table chip size).

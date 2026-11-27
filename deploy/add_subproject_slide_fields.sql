@@ -89,7 +89,8 @@ alter table public.file_attachment
     'project'::text,
     'task'::text,
     'subtask'::text,
-    'subproject'::text
+    'subproject'::text,
+    'proposal'::text
   ]));
 
 alter table public.url_attachment
@@ -100,7 +101,8 @@ alter table public.url_attachment
     'project'::text,
     'task'::text,
     'subtask'::text,
-    'subproject'::text
+    'subproject'::text,
+    'proposal'::text
   ]));
 
 alter table public.inline_attachment

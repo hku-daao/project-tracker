@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../asana_landing_screen.dart';
 import 'asana_create_discussion_detail_panel.dart';
+import 'asana_proposal_panel.dart';
 import 'asana_detail_selection.dart';
 import 'asana_create_project_detail_panel.dart';
 import 'asana_project_detail_panel.dart';
@@ -31,6 +32,8 @@ class AsanaDetailPanelHost extends StatelessWidget {
     this.onSubtaskCreated,
     this.onSubtaskChanged,
     this.onTaskChanged,
+    this.onProposalCreated,
+    this.onProposalChanged,
     this.detailRefreshToken = 0,
   });
 
@@ -53,6 +56,8 @@ class AsanaDetailPanelHost extends StatelessWidget {
   final void Function(String parentTaskId, String subtaskId)? onSubtaskCreated;
   final VoidCallback? onSubtaskChanged;
   final VoidCallback? onTaskChanged;
+  final void Function(String proposalId)? onProposalCreated;
+  final VoidCallback? onProposalChanged;
   final int detailRefreshToken;
 
   @override
@@ -124,6 +129,16 @@ class AsanaDetailPanelHost extends StatelessWidget {
         palette: palette,
         onClose: onClose,
         onCreated: onDiscussionCreated,
+      ),
+      AsanaProposalDetailSelection(:final proposalId) => AsanaProposalDetailPanel(
+        proposalId: proposalId,
+        palette: palette,
+        onChanged: onProposalChanged,
+      ),
+      AsanaCreateProposalDetailSelection() => AsanaProposalDetailPanel(
+        createMode: true,
+        palette: palette,
+        onCreated: onProposalCreated,
       ),
       AsanaSubprojectDetailSelection(
         :final subprojectId,

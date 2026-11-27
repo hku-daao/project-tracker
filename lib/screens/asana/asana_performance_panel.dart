@@ -18,6 +18,7 @@ import '../../utils/hk_time.dart';
 import 'asana_assignee_field.dart';
 import 'asana_assignee_picker.dart';
 import 'asana_detail_widgets.dart';
+import 'asana_value_chips.dart';
 import 'asana_filter_widgets.dart';
 import 'asana_theme.dart';
 import '../asana_landing_screen.dart';
@@ -1177,18 +1178,24 @@ class _PerformanceInfoButton extends StatelessWidget {
                                 horizontal: 10,
                                 vertical: 8,
                               ),
-                              child: Text(
-                                cell,
-                                style: asanaTextStyle(
-                                  theme.textTheme.bodySmall,
-                                  fontWeight: i == 0
-                                      ? FontWeight.w800
-                                      : FontWeight.w600,
-                                  color: i == 0
-                                      ? kAsanaTextPrimary
-                                      : kAsanaTextSecondary,
-                                ),
-                              ),
+                              child: i == 0
+                                  ? Text(
+                                      cell,
+                                      style: asanaTextStyle(
+                                        theme.textTheme.bodySmall,
+                                        fontWeight: FontWeight.w800,
+                                        color: kAsanaTextPrimary,
+                                      ),
+                                    )
+                                  : (asanaFieldValueLabel(cell) ??
+                                        Text(
+                                          cell,
+                                          style: asanaTextStyle(
+                                            theme.textTheme.bodySmall,
+                                            fontWeight: FontWeight.w600,
+                                            color: kAsanaTextSecondary,
+                                          ),
+                                        )),
                             ),
                         ],
                       ),

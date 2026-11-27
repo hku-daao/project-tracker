@@ -31,6 +31,35 @@ class AsanaAssigneePickerSnapshot {
   bool get hasData => staff.isNotEmpty;
 }
 
+/// One creator. [picked] is who was checked when the popup closed.
+/// An empty pick keeps [current]. Several checks keep the person who was
+/// not already the creator.
+String? asanaOneCreatorId({
+  required Set<String> picked,
+  required Set<String> current,
+  String? fallback,
+}) {
+  if (picked.length == 1) {
+    final id = picked.first.trim();
+    if (id.isNotEmpty) return id;
+  }
+  if (picked.length > 1) {
+    for (final raw in picked) {
+      final id = raw.trim();
+      if (id.isNotEmpty && !current.contains(id)) return id;
+    }
+    final first = picked.first.trim();
+    if (first.isNotEmpty) return first;
+  }
+  if (current.length == 1) {
+    final id = current.first.trim();
+    if (id.isNotEmpty) return id;
+  }
+  final self = fallback?.trim();
+  if (self != null && self.isNotEmpty) return self;
+  return null;
+}
+
 /// Assignee mini-panel anchored under the field (Asana slide styling only).
 Future<void> showAsanaAssigneePicker({
   required LayerLink anchorLink,

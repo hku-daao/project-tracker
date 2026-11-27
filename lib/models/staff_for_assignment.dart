@@ -56,6 +56,7 @@ class StaffForAssignment {
     this.teamId,
     this.officeId,
     this.bossOfficeId,
+    this.directorOrAbove = false,
   });
 
   /// Prefer `staff.app_id`; falls back to `staff.id` string when app_id is null.
@@ -67,4 +68,7 @@ class StaffForAssignment {
 
   /// Vice-president office copied from this staff member's office.
   final String? bossOfficeId;
+
+  /// `staff.director_or_above`. These people stay in every assignee list.
+  final bool directorOrAbove;
 }
