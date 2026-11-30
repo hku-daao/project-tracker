@@ -1327,13 +1327,12 @@ function recurrenceFieldsLines(fields) {
 }
 
 function projectTrackerEmailFooterHtml() {
-  return `Best regards,<br>AI &amp; Data Lab<br>Institutional Advancement<br>The University of Hong Kong`;
+  return `Best regards,<br>Institutional Advancement Intelligence Lab<br>The University of Hong Kong`;
 }
 
 function projectTrackerEmailFooterText() {
   return `Best regards,
-AI & Data Lab
-Institutional Advancement
+Institutional Advancement Intelligence Lab
 The University of Hong Kong`;
 }
 
@@ -1569,7 +1568,8 @@ function buildTaskCommentCreatorEmailHtml(p) {
   return `<div style="margin:0;${bodyFont}">Hi ${safeHi},<br><br>
 <span style="color:#000000;font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;">Comment is added – ${safeDesc}</span><br><br>
 <a href="${safeTaskUrlAttr}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;font-weight:bold;text-decoration:underline;color:#1565C0;">${safeTitle}</a><br><br>
-<a href="${safeLandingHref}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;color:#1565C0;">Project Tracker</a></div>`;
+<a href="${safeLandingHref}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;color:#1565C0;">Project Tracker</a><br><br>
+${projectTrackerEmailFooterHtml()}</div>`;
 }
 
 function buildTaskCommentCreatorEmailText(p) {
@@ -1586,7 +1586,9 @@ ${p.taskName}
 ${p.taskUrl}
 
 Project Tracker
-${TASK_UPDATE_NOTIFY_PROJECT_TRACKER_HREF}`;
+${TASK_UPDATE_NOTIFY_PROJECT_TRACKER_HREF}
+
+${projectTrackerEmailFooterText()}`;
 }
 
 /**
@@ -1618,7 +1620,8 @@ function buildTaskCommentEditedEmailHtml(p) {
 <a href="${safeTaskUrlAttr}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;font-weight:bold;text-decoration:underline;color:#1565C0;">${safeTitle}</a><br><br>
 Updated by: ${safeUpdater}<br><br>
 Updated at: ${safeUpdatedAt}<br><br>
-<a href="${safeLandingHref}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;color:#1565C0;">Project Tracker</a></div>`;
+<a href="${safeLandingHref}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;color:#1565C0;">Project Tracker</a><br><br>
+${projectTrackerEmailFooterHtml()}</div>`;
 }
 
 function buildTaskCommentEditedEmailText(p) {
@@ -1639,7 +1642,9 @@ Updated by: ${p.updaterDisplayName}
 Updated at: ${p.updatedAtLine}
 
 Project Tracker
-${PROJECT_TRACKER_LANDING_URL}`;
+${PROJECT_TRACKER_LANDING_URL}
+
+${projectTrackerEmailFooterText()}`;
 }
 
 /**
@@ -1699,7 +1704,8 @@ function buildSubtaskCommentCreatorEmailHtml(p) {
   return `<div style="margin:0;${bodyFont}">Hi ${safeHi},<br><br>
 Comment is added ${SUBTASK_COMMENT_ADDED_LINE_EN_DASH} ${safeDesc}<br><br>
 <a href="${safeSubtaskUrlAttr}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;font-weight:bold;text-decoration:underline;color:#1565C0;">${safeTitle}</a><br><br>
-<a href="${safeLandingHref}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;color:#1565C0;">Project Tracker</a></div>`;
+<a href="${safeLandingHref}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;color:#1565C0;">Project Tracker</a><br><br>
+${projectTrackerEmailFooterHtml()}</div>`;
 }
 
 function buildSubtaskCommentCreatorEmailText(p) {
@@ -1716,7 +1722,9 @@ ${p.subtaskName}
 ${p.subtaskUrl}
 
 Project Tracker
-${SUBTASK_COMMENT_NOTIFY_PROJECT_TRACKER_HREF}`;
+${SUBTASK_COMMENT_NOTIFY_PROJECT_TRACKER_HREF}
+
+${projectTrackerEmailFooterText()}`;
 }
 
 /**
@@ -1748,7 +1756,8 @@ function buildSubtaskCommentEditedEmailHtml(p) {
 <a href="${safeSubtaskUrlAttr}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;font-weight:bold;text-decoration:underline;color:#1565C0;">${safeTitle}</a><br><br>
 Updated by: ${safeUpdater}<br><br>
 Updated at: ${safeUpdatedAt}<br><br>
-<a href="${safeLandingHref}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;color:#1565C0;">Project Tracker</a></div>`;
+<a href="${safeLandingHref}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;color:#1565C0;">Project Tracker</a><br><br>
+${projectTrackerEmailFooterHtml()}</div>`;
 }
 
 function buildSubtaskCommentEditedEmailText(p) {
@@ -1769,7 +1778,9 @@ Updated by: ${p.updaterDisplayName}
 Updated at: ${p.updatedAtLine}
 
 Project Tracker
-${PROJECT_TRACKER_LANDING_URL}`;
+${PROJECT_TRACKER_LANDING_URL}
+
+${projectTrackerEmailFooterText()}`;
 }
 
 /** Formats task.update_date (timestamptz) as YYYY-MM-DD in Asia/Hong_Kong. */
@@ -2092,10 +2103,7 @@ function buildCombinedDailyReminderEmail(displayName, sections) {
     'For overdue items created by you, please follow up with the PIC. If the original requirement or timeline is no longer suitable, please discuss with the PIC and update the task/subtask requirement or delivery date in Project Tracker.',
   );
   textLines.push('');
-  textLines.push('Best regards,');
-  textLines.push('AI & Data Lab');
-  textLines.push('Institutional Advancement');
-  textLines.push('The University of Hong Kong');
+  textLines.push(projectTrackerEmailFooterText());
 
   const html = `
   <div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#111827;">
@@ -2108,12 +2116,7 @@ function buildCombinedDailyReminderEmail(displayName, sections) {
     <p>For submitted items, please review the submitted work and make a judgement: Accept or Return.</p>
     <p>For overdue items where you are PIC, please review and update the delivery status.</p>
     <p>For overdue items created by you, please follow up with the PIC. If the original requirement or timeline is no longer suitable, please discuss with the PIC and update the task/subtask requirement or delivery date in Project Tracker.</p>
-    <p>
-      Best regards,<br>
-      AI &amp; Data Lab<br>
-      Institutional Advancement<br>
-      The University of Hong Kong
-    </p>
+    <p>${projectTrackerEmailFooterHtml()}</p>
   </div>`;
 
   return { subject, text: textLines.join('\n'), html };
@@ -4224,14 +4227,17 @@ function buildTaskWorkflowEmailShell(taskName, taskUrl, bodyLinesHtml, bodyLines
   const safeLandingHref = escapeHtml(landing);
   const html = `<div style="margin:0;font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;line-height:1.5;color:#000000;">${bodyLinesHtml}<br><br>
 <a href="${safeTaskUrlAttr}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;font-weight:bold;text-decoration:underline;color:#1565C0;">${safeTitle}</a><br><br>
-<a href="${safeLandingHref}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;color:#1565C0;">Project Tracker</a></div>`;
+<a href="${safeLandingHref}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;color:#1565C0;">Project Tracker</a><br><br>
+${projectTrackerEmailFooterHtml()}</div>`;
   const text = `${bodyLinesText.join('\n\n')}
 
 ${taskName}
 ${taskUrl}
 
 Project Tracker
-${landing}`;
+${landing}
+
+${projectTrackerEmailFooterText()}`;
   return { html, text };
 }
 
@@ -4242,14 +4248,17 @@ function buildSubtaskWorkflowEmailShell(subtaskName, subtaskUrl, bodyLinesHtml, 
   const safeLandingHref = escapeHtml(landing);
   const html = `<div style="margin:0;font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;line-height:1.5;color:#000000;">${bodyLinesHtml}<br><br>
 <a href="${safeSubtaskUrlAttr}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;font-weight:bold;text-decoration:underline;color:#1565C0;">${safeTitle}</a><br><br>
-<a href="${safeLandingHref}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;color:#1565C0;">Project Tracker</a></div>`;
+<a href="${safeLandingHref}" style="font-family:Aptos,'Segoe UI',Calibri,sans-serif;font-size:16px;color:#1565C0;">Project Tracker</a><br><br>
+${projectTrackerEmailFooterHtml()}</div>`;
   const text = `${bodyLinesText.join('\n\n')}
 
 ${subtaskName}
 ${subtaskUrl}
 
 Project Tracker
-${landing}`;
+${landing}
+
+${projectTrackerEmailFooterText()}`;
   return { html, text };
 }
 
