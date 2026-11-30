@@ -8381,6 +8381,29 @@ class DatabaseService {
     }
   }
 
+  static Future<String?> deleteProposal({required String proposalId}) async {
+    if (!_enabled) return 'Database not configured';
+    final id = proposalId.trim();
+    if (id.isEmpty) return 'Missing proposal';
+    try {
+      final db = PostgrestClient.instance;
+      await db
+          .from('file_attachment')
+          .update({'status': 'Deleted'})
+          .eq('entity_type', 'proposal')
+          .eq('entity_id', id);
+      await db
+          .from('url_attachment')
+          .update({'status': 'Deleted'})
+          .eq('entity_type', 'proposal')
+          .eq('entity_id', id);
+      await db.from('proposal').delete().eq('id', id);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
   static Future<String?> claimProposalRaisedOnRepresentative({
     required String proposalId,
     required String staffId,

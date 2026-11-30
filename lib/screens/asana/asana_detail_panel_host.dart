@@ -34,6 +34,7 @@ class AsanaDetailPanelHost extends StatelessWidget {
     this.onTaskChanged,
     this.onProposalCreated,
     this.onProposalChanged,
+    this.onProposalDeleted,
     this.detailRefreshToken = 0,
   });
 
@@ -58,6 +59,7 @@ class AsanaDetailPanelHost extends StatelessWidget {
   final VoidCallback? onTaskChanged;
   final void Function(String proposalId)? onProposalCreated;
   final VoidCallback? onProposalChanged;
+  final VoidCallback? onProposalDeleted;
   final int detailRefreshToken;
 
   @override
@@ -134,6 +136,7 @@ class AsanaDetailPanelHost extends StatelessWidget {
         proposalId: proposalId,
         palette: palette,
         onChanged: onProposalChanged,
+        onDeleted: onProposalDeleted,
       ),
       AsanaCreateProposalDetailSelection() => AsanaProposalDetailPanel(
         createMode: true,

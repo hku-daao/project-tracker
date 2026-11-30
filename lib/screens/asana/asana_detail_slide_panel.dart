@@ -31,6 +31,7 @@ class AsanaDetailSlidePanel extends StatefulWidget {
     this.onTaskChanged,
     this.onProposalCreated,
     this.onProposalChanged,
+    this.onProposalDeleted,
     this.detailRefreshToken = 0,
   });
 
@@ -57,6 +58,7 @@ class AsanaDetailSlidePanel extends StatefulWidget {
   final VoidCallback? onTaskChanged;
   final void Function(String proposalId)? onProposalCreated;
   final VoidCallback? onProposalChanged;
+  final VoidCallback? onProposalDeleted;
 
   @override
   State<AsanaDetailSlidePanel> createState() => _AsanaDetailSlidePanelState();
@@ -274,6 +276,7 @@ class _AsanaDetailSlidePanelState extends State<AsanaDetailSlidePanel> {
                       onTaskChanged: widget.onTaskChanged,
                       onProposalCreated: widget.onProposalCreated,
                       onProposalChanged: widget.onProposalChanged,
+                      onProposalDeleted: widget.onProposalDeleted,
                       detailRefreshToken: widget.detailRefreshToken,
                     ),
             ),

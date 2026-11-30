@@ -1039,6 +1039,12 @@ class _AsanaLandingScreenState extends State<AsanaLandingScreen> {
     unawaited(_refreshListsAfterDetailChange());
   }
 
+  void _handleProposalDeleted() {
+    setState(_detailStack.clear);
+    _syncWebLocationToDetailStack();
+    unawaited(_refreshListsAfterDetailChange());
+  }
+
   void _handleDiscussionCreated() {
     setState(() {
       _detailStack.clear();
@@ -1732,6 +1738,8 @@ class _AsanaLandingScreenState extends State<AsanaLandingScreen> {
                                                 _handleProposalCreated,
                                             onProposalChanged:
                                                 _handleProposalChanged,
+                                            onProposalDeleted:
+                                                _handleProposalDeleted,
                                             onTaskCreated: _handleTaskCreated,
                                             onDiscussionCreated:
                                                 _handleDiscussionCreated,

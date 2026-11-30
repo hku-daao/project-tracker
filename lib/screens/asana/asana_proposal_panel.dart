@@ -1233,6 +1233,7 @@ class AsanaProposalDetailPanel extends StatefulWidget {
     this.proposalId,
     this.onCreated,
     this.onChanged,
+    this.onDeleted,
   });
 
   final AsanaLandingPalette palette;
@@ -1240,6 +1241,7 @@ class AsanaProposalDetailPanel extends StatefulWidget {
   final String? proposalId;
   final void Function(String proposalId)? onCreated;
   final VoidCallback? onChanged;
+  final VoidCallback? onDeleted;
 
   @override
   State<AsanaProposalDetailPanel> createState() =>
@@ -1676,9 +1678,47 @@ class _AsanaProposalDetailPanelState extends State<AsanaProposalDetailPanel> {
         await _tell('Proposal saved, files and links failed', attachError);
       }
       _proposalAi?.clearAllSuggestions();
-      widget.onChanged?.call();
-      await _open(id);
+    widget.onChanged?.call();
+    await _open(id);
     } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _delete() async {
+    if (_readOnly || _saving || widget.createMode || !_isCreator) return;
+    final id = widget.proposalId?.trim() ?? '';
+    if (id.isEmpty) return;
+    final name = _title.text.trim();
+    final label = name.isEmpty ? 'this proposal' : '"$name"';
+    final ok = await showAsanaConfirmDialog(
+      context: context,
+      title: 'Delete proposal?',
+      content:
+          'This deletes $label, including its meetings, solutions, comments, files, and links. This cannot be undone.',
+      confirmText: 'Delete',
+      isDestructive: true,
+      palette: widget.palette,
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _saving = true);
+    AsanaBlockingLoadingOverlay.show(context);
+    try {
+      final error = await DatabaseService.deleteProposal(proposalId: id);
+      if (!mounted) return;
+      if (error != null) {
+        await _tell('Could not delete proposal', error);
+        return;
+      }
+      for (final draft in _attachments) {
+        if (draft.isPendingFile || _draftShowsAsWebsiteLink(draft)) continue;
+        final url = draft.urlController.text.trim();
+        if (url.isEmpty) continue;
+        await AttachmentUploadService.deleteUploadedObjectByUrl(url);
+      }
+      widget.onDeleted?.call();
+    } finally {
+      AsanaBlockingLoadingOverlay.hide();
       if (mounted) setState(() => _saving = false);
     }
   }
@@ -2370,9 +2410,10 @@ class _AsanaProposalDetailPanelState extends State<AsanaProposalDetailPanel> {
         !_readOnly &&
         _listHasMe(_raisedOn) &&
         !_isRaisedOnRep;
+    final canDelete = !creating && canRaisedBy;
     final showAi = !_readOnly && canSave;
     if (showAi) _ensureProposalAi();
-    final actionFooter = !canSave && !canClaim
+    final actionFooter = !canSave && !canClaim && !canDelete
         ? null
         : AsanaDetailSlideFooter(
             backgroundColor: chrome.footer,
@@ -2384,6 +2425,14 @@ class _AsanaProposalDetailPanelState extends State<AsanaProposalDetailPanel> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  if (canDelete)
+                    FilledButton(
+                      onPressed: _saving ? null : _delete,
+                      style: AsanaTaskDetailActionStyles.deleteFilled(
+                        context: context,
+                      ),
+                      child: const Text('Delete'),
+                    ),
                   if (canSave)
                     FilledButton(
                       onPressed: _saving ? null : _save,
